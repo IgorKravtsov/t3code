@@ -264,11 +264,11 @@ export const layer: Layer.Layer<
           recreate: (checkout) =>
             gitWorkflow.pruneWorktrees({ cwd: checkout.repositoryPath }).pipe(
               Effect.andThen(
-                gitWorkflow.createWorktree({
-                  cwd: checkout.repositoryPath,
-                  refName: branch,
-                  path: checkout.worktreePath,
-                }),
+                gitWorkflow.createWorktree(
+                  { cwd: checkout.repositoryPath, refName: branch, path: checkout.worktreePath },
+                  // The restore that follows needs index.lock.
+                  { refreshIndexBeforeReturning: true },
+                ),
               ),
             ),
         });
@@ -288,15 +288,16 @@ export const layer: Layer.Layer<
               workspaceRoot: project.value.workspaceRoot,
             }))
           ) {
-            const recreate = gitWorkflow.pruneWorktrees({ cwd: project.value.workspaceRoot }).pipe(
-              Effect.andThen(
-                gitWorkflow.createWorktree({
-                  cwd: project.value.workspaceRoot,
-                  refName: branch,
-                  path: worktreePath,
-                }),
-              ),
-            );
+            const recreate = gitWorkflow
+              .pruneWorktrees({ cwd: project.value.workspaceRoot })
+              .pipe(
+                Effect.andThen(
+                  gitWorkflow.createWorktree(
+                    { cwd: project.value.workspaceRoot, refName: branch, path: worktreePath },
+                    { refreshIndexBeforeReturning: true },
+                  ),
+                ),
+              );
             if (leftover) {
               if (!(yield* isolated)) return yield* sharedWorkspace();
               // Set aside, not removed: a checkout that fails puts the folder and its files back.

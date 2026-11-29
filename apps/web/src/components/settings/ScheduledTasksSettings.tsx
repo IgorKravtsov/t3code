@@ -45,6 +45,7 @@ import {
   ProviderInstanceId,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
+  trimAsciiWhitespace,
 } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
@@ -943,7 +944,7 @@ function ScheduledTaskRow({
               <MenuSeparator />
               <MenuItem onClick={() => void act("delete")}>
                 <Trash2Icon />
-                Delete
+                <T context="verb, delete the scheduled task">Delete</T>
               </MenuItem>
             </MenuPopup>
           </Menu>
@@ -1573,8 +1574,8 @@ function ScheduledTaskEditorForm({
   const configuredBaseRef = resolveProjectSettings(settings, selectedProject?.id ?? null).settings
     .defaultWorktreeBaseBranch;
   // The project's configured base branch outranks the repository default.
-  const draftBaseRef = draft.baseRef.trim() || configuredBaseRef;
-  const automaticBaseRef = draft.workspaceMode === "worktree" && !draftBaseRef;
+  const draftBaseRef = trimAsciiWhitespace(draft.baseRef) ? draft.baseRef : configuredBaseRef;
+  const automaticBaseRef = draft.workspaceMode === "worktree" && !trimAsciiWhitespace(draftBaseRef);
   const automaticBaseRefs = usePaginatedBranches({
     environmentId,
     cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
@@ -2371,7 +2372,11 @@ function ScheduledTaskEditorForm({
                     setDraft((current) => ({ ...current, intervalMinutes: event.target.value }))
                   }
                 />
-                <span className="text-xs text-muted-foreground">minutes</span>
+                <span className="text-xs text-muted-foreground">
+                  {gt("{count, plural, one {minute} other {minutes}}", {
+                    count: Number(draft.intervalMinutes),
+                  })}
+                </span>
               </div>
             )}
           </div>

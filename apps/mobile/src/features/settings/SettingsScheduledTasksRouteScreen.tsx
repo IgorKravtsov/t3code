@@ -22,6 +22,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
+  trimAsciiWhitespace,
 } from "@t3tools/contracts";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -151,12 +152,15 @@ function describeSchedule(
     : resolve(msg("{days} at {time} {zone}", { days, time, zone }));
 }
 
+// A stored wall time names no date or zone, so format it in UTC where nothing can shift it.
 function formatTime(value: string): string {
   const [hours, minutes] = value.split(":").map(Number);
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return value;
-  const time = new Date();
-  time.setHours(hours ?? 9, minutes ?? 0, 0, 0);
-  return time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(Date.UTC(2000, 0, 1, hours ?? 9, minutes ?? 0)).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 }
 
 function formatRunAtDate(value: Date): string {
@@ -169,7 +173,8 @@ function formatRunAtTime(value: Date): string {
 
 function timePickerValue(value: string): Date {
   const [hours, minutes] = value.split(":").map(Number);
-  const time = new Date();
+  // Native pickers read local hours, and 2000-01-01 has no DST change in any zone, unlike today.
+  const time = new Date(2000, 0, 1);
   time.setHours(
     Number.isInteger(hours) ? (hours ?? 9) : 9,
     Number.isInteger(minutes) ? (minutes ?? 0) : 0,
@@ -755,8 +760,8 @@ function TaskForm({
     draft.projectId,
   ).settings.defaultWorktreeBaseBranch;
   // The project's configured base branch outranks the repository default.
-  const draftBaseRef = draft.baseRef.trim() || configuredBaseRef;
-  const automaticBaseRef = draft.workspace === "worktree" && !draftBaseRef;
+  const draftBaseRef = trimAsciiWhitespace(draft.baseRef) ? draft.baseRef : configuredBaseRef;
+  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draftBaseRef);
   const automaticBaseRefCwd = automaticBaseRef
     ? (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null)
     : null;
