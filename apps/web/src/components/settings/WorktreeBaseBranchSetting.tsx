@@ -49,14 +49,10 @@ export function WorktreeBaseBranchSetting() {
   return (
     <SettingsRow
       {...searchableSetting("worktree-base-branch")}
-      description={gt(
-        "Base ref for threads that start in a new worktree, such as origin/GA. Leave empty to use the repository's default branch. An explicitly selected branch takes priority.",
-      )}
+      description={gt`Base ref for threads that start in a new worktree, such as origin/GA. Leave empty to use the repository's default branch. An explicitly selected branch takes priority.`}
       status={
         startsInCurrentCheckout
-          ? gt(
-              "New threads start in the current checkout and keep its branch. This applies only when you pick New worktree.",
-            )
+          ? gt`New threads start in the current checkout and keep its branch. This applies only when you pick New worktree.`
           : undefined
       }
       serverScoped
@@ -64,7 +60,7 @@ export function WorktreeBaseBranchSetting() {
       resetAction={
         mixed || settings.defaultWorktreeBaseBranch !== "" ? (
           <SettingResetButton
-            ariaLabel={gt("Reset worktree base branch to default")}
+            ariaLabel={gt`Reset worktree base branch to default`}
             onClick={() => update({ defaultWorktreeBaseBranch: "" })}
           />
         ) : null
@@ -72,20 +68,20 @@ export function WorktreeBaseBranchSetting() {
       control={
         member ? (
           <WorktreeBaseBranchPicker
-            aria-label={gt("Default worktree base branch")}
+            aria-label={gt`Default worktree base branch`}
             environmentId={member.environmentId}
             cwd={member.workspaceRoot}
             value={mixed ? "" : settings.defaultWorktreeBaseBranch}
-            placeholder={mixed ? gt("Mixed") : gt("Repository default")}
+            placeholder={mixed ? gt`Mixed` : gt`Repository default`}
             onValueChange={(value) => update({ defaultWorktreeBaseBranch: value })}
           />
         ) : (
           <Input
             key={`${targets.map((target) => `${target.environmentId}:${target.projectId}`).join(",")}:${mixed}:${settings.defaultWorktreeBaseBranch}`}
-            aria-label={gt("Default worktree base branch")}
+            aria-label={gt`Default worktree base branch`}
             autoCapitalize="none"
             spellCheck={false}
-            placeholder={mixed ? gt("Mixed") : gt("Repository default")}
+            placeholder={mixed ? gt`Mixed` : gt`Repository default`}
             defaultValue={mixed ? "" : settings.defaultWorktreeBaseBranch}
             onChange={() => {
               edited.current = true;
