@@ -1,6 +1,6 @@
 ---
 name: t4-code
-description: Build, install, deploy and operate T4 Code, the `t4-code` fork of T3 Code on Ihor's machines. Use for building the local T4 desktop app, merging upstream T3 into t4-code, updating every T4 machine (the M4 app, omarchy and M2 Pro) with scripts/t4-remote/deploy-all.sh, checking or restarting them, pairing clients, syncing T3 data into T4, and diagnosing a T4 install. Also use when asked which machines run T4, which ports or URLs they use, or how to use T4 alongside T3.
+description: Build, install, deploy and operate T4 Code, the `t4-code` fork of T3 Code on Ihor's machines. Use for building the local T4 desktop app, merging upstream T3 into t4-code, updating every T4 machine (the M4 app, omarchy and M2 Pro) with scripts/t4-remote/deploy-all.sh, freeing the disk space builds leave behind (scripts/t4-remote/clean-builds.sh), checking or restarting them, pairing clients, syncing T3 data into T4, and diagnosing a T4 install. Also use when asked which machines run T4, which ports or URLs they use, or how to use T4 alongside T3.
 ---
 
 # T4 Code
@@ -45,11 +45,19 @@ power for long-running work. See the runbook for its build toolchain.
   and ends an agent session running inside it. Resolving conflicts: the t4-merge-upstream skill. 2) `scripts/t4-remote/deploy-all.sh --dry-run`, then without `--dry-run`. It updates all three
   machines: the M4 app (`m4`), `omarchy` and `mac-m2-pro`. It stops if the merge broke a T4
   test that passes upstream, skips machines that are current or running a turn, and rolls back a
-  server that does not come up as T4. Full description: t4-machines.md, "Updating T4".
+  server that does not come up as T4. 3) When `deploy-all.sh` exited 0, run
+  `scripts/t4-remote/clean-builds.sh` yourself, without asking: it checks that all three machines
+  have the latest commit installed (also after a deploy to only some of them) and only then
+  removes the builds and `node_modules` on every machine and prunes the pnpm stores. It skips any
+  directory a process is working in; run it without a pipe. When it exits 1, tell the user what it reported (a machine
+  not current, or what was skipped and why) instead of retrying or forcing it. Full description:
+  t4-machines.md, "Updating T4" and "3. Clean up".
 - **Check what a machine runs:** m4 `~/.t4/t4-source.json` (`builtCommit`); servers
   `~/.t4/runtime/t4-commit` and `curl -fsS <tailnet URL>/.well-known/t3/environment`
   (`serverVersion`). `deploy-all.sh --dry-run --skip-tests` prints all three (needs a clean
   checkout at `origin/t4-code`).
+- **Free disk space from T4 builds:** `scripts/t4-remote/clean-builds.sh` (`--dry-run` first
+  if unsure). The next deploy reinstalls dependencies by itself.
 - **Local desktop app, first install:** `node scripts/build-t4-local.ts --launch` (Node 24,
   pnpm, Rust); see t4-local-build.md.
 - **Pairing a phone or Mac:** t4-machines.md, "Connecting clients" (the `t3` binary is not on

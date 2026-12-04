@@ -69,6 +69,12 @@ if [ "$TARGET" != "$(git rev-parse origin/t4-code)" ] || [ -n "$(git status --po
   exit 1
 fi
 say "Deploying t4-code $(git log --oneline -1 "$TARGET")"
+# clean-builds.sh removes this checkout's dependencies; the guard and build-t4-local.ts need them.
+if { [ "$SKIP_TESTS" = false ] || [ "$DRY_RUN" = false ]; } && [ ! -x node_modules/.bin/vp ]; then
+  say "Installing dependencies (log: $WORK/install.log)"
+  pnpm install --frozen-lockfile >"$WORK/install.log" 2>&1 ||
+    { echo "pnpm install failed; see $WORK/install.log" >&2; exit 1; }
+fi
 
 # --- 1. Guard -----------------------------------------------------------------------------
 failed_tests() { # <checkout> <json> <files...>: prints "file :: test" for every failure
@@ -139,7 +145,7 @@ fi
 
 # --- 2. Which targets need it -------------------------------------------------------------
 # What an install does not contain; changes there alone need no rebuild.
-NOT_SHIPPED=(':!docs' ':!apps/mobile' ':!apps/marketing' ':!.agents' ':!*.md' ':!scripts/t4-remote/deploy-all.sh')
+NOT_SHIPPED=(':!docs' ':!apps/mobile' ':!apps/marketing' ':!.agents' ':!*.md' ':!scripts/t4-remote/deploy-all.sh' ':!scripts/t4-remote/clean-builds.sh')
 SERVER_NOT_SHIPPED=("${NOT_SHIPPED[@]}" ':!apps/desktop')
 DESKTOP_NOT_SHIPPED=("${NOT_SHIPPED[@]}" ':!scripts/t4-remote')
 DEPLOY=() BUILT=() pids=() BUSY=0

@@ -176,9 +176,10 @@ scripts/t4-remote/deploy-all.sh omarchy     # only the named targets
 
 Prerequisites, all on the M4: the checkout is on `t4-code` at `origin/t4-code` with a clean tree
 (the script refuses anything else, even with `--dry-run`, so it deploys exactly what was
-pushed); dependencies installed (`pnpm install`); remotes `origin` and `upstream`; ssh host
-aliases `omarchy` and `mac-m2-pro`; Node 24 through mise. The hosts need `sqlite3`, git, rustup
-and mise.
+pushed); remotes `origin` and `upstream`; ssh host aliases `omarchy` and `mac-m2-pro`; Node 24
+through mise. The hosts need `sqlite3`, git, rustup and mise. When the checkout has no
+`node_modules` (after a clean-up), the script runs `pnpm install` first (log: `install.log` in
+the deploy log directory).
 
 What it does, in order:
 
@@ -192,8 +193,8 @@ What it does, in order:
    `--skip-tests` skips the guard; use it only right after a guard passed for the same commit.
 2. **Per target decision.** It skips a target that already has this commit, and one where
    nothing it ships changed (`docs/`, `apps/mobile`, `apps/marketing`, `.agents/`, every `*.md`
-   file and `deploy-all.sh` never count; `apps/desktop` does not count for servers, and
-   `scripts/t4-remote` does not count for the app). A server with a running turn is skipped
+   file, `deploy-all.sh` and `clean-builds.sh` never count; `apps/desktop` does not count for
+   servers, and `scripts/t4-remote` does not count for the app). A server with a running turn is skipped
    too, because installing restarts it and interrupts the turn; so is a server whose database
    could not be read (shown as `? turn(s) running`). Rerun later, for example
    `deploy-all.sh omarchy`. `--force` overrides every skip for every named target and
@@ -232,6 +233,43 @@ it started after the build finished:
 ps -axo lstart,comm | grep '/MacOS/T4 Code$'    # when the running app started
 stat -f %Sm ~/.t4/t4-source.json                # when the last build was installed
 ```
+
+### 3. Clean up
+
+Builds leave several GB per machine: the source worktree and `node_modules` on the M4, the
+`cli-src` dependencies and Rust target on each server, and their pnpm stores. Once every machine
+is current, free them:
+
+```sh
+scripts/t4-remote/clean-builds.sh --dry-run   # the check and what would be removed
+scripts/t4-remote/clean-builds.sh
+```
+
+Run it after every deploy that exited 0, also one that updated only some targets. It removes
+nothing unless `deploy-all.sh --dry-run --skip-tests` for all three machines reports "Nothing to
+deploy." (so not with a target left to deploy, a server skipped for a running turn, an unreachable
+host, or a checkout that is not clean at `origin/t4-code`). That check reads the installed commit;
+a running app or server that has not restarted yet is unaffected, because the clean-up never
+touches installed versions. Each directory is also skipped, with the processes listed, while a
+process of this user works inside it (its working directory is there): a build, the app's
+**Merge & rebuild** (`pnpm install` in a `source-*` worktree), or a dev server or agent command in
+this checkout. It is skipped as well when the process list cannot be read at all; single
+processes whose working directory cannot be read (zombies, privileged session processes) are
+ignored, on macOS (`lsof`) and Linux (`/proc`) alike. Then the script exits 1;
+rerun it later. This is a check before deleting, not a lock: do not start a deploy, a build or
+**Merge & rebuild** while it runs. Run it without a pipe (`| tail` would itself count as a process
+in the checkout).
+
+| Machine         | Removed                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| m4              | `~/.local/share/t4code-build/source-*`, `upstream-check` and `tmp`; every `node_modules` of this checkout       |
+| omarchy, M2 Pro | in `~/.local/share/t4code-build/cli-src`: every `node_modules`, `native/resource-monitor/target`, `release-cli` |
+
+Then it runs `pnpm store prune` on each machine with the pinned pnpm. Kept: the installed app and
+server versions (rollback still works), the pinned pnpm, the deploy logs and the `cli-src` git
+checkout. The next deploy installs dependencies again and takes a few minutes longer. On the M4,
+`t4-sync` and `t4-replace` pointed into the removed source worktree; the script points them at
+`~/usr/projects/t3code`, where they need `pnpm install` before use.
 
 ### By hand
 
