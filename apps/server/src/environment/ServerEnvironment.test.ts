@@ -18,16 +18,14 @@ import {
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
 const layerServerEnvironment = (baseDir: string) =>
   ServerEnvironment.layer.pipe(
-    Layer.provide(ServerSettings.layerTest()),
     Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerSettings.layerTest()),
     Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
 
@@ -79,45 +77,6 @@ const makeServerConfig = Effect.fn(function* (baseDir: string) {
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmentLive", (it) => {
-  it.effect(
-    "persists a renamed machine across restarts, publishes it immediately, and restores detection",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-environment-name-" });
-        const settingsLayer = ServerSettings.layer.pipe(
-          Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
-          Layer.provide(SqlitePersistence.layerMemory),
-        );
-        const environmentLayer = Layer.mergeAll(
-          ServerEnvironment.layer.pipe(
-            Layer.provide(ServerSecretStore.layer),
-            Layer.provide(settingsLayer),
-          ),
-          settingsLayer,
-        ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)));
-        const detected = yield* Effect.gen(function* () {
-          const environment = yield* ServerEnvironment.ServerEnvironment;
-          const settings = yield* ServerSettings.ServerSettingsService;
-          const before = yield* environment.getDescriptor;
-          yield* settings.updateSettings({ environmentName: "  Ноутбук M4 Air  " });
-          const after = yield* environment.getDescriptor;
-          expect(after.environmentId).toBe(before.environmentId);
-          expect(after.label).toBe("Ноутбук M4 Air");
-          expect(after.capabilities.environmentName).toBe(true);
-          return before;
-        }).pipe(Effect.provide(Layer.fresh(environmentLayer)));
-        yield* Effect.gen(function* () {
-          const environment = yield* ServerEnvironment.ServerEnvironment;
-          const settings = yield* ServerSettings.ServerSettingsService;
-          expect((yield* environment.getDescriptor).label).toBe("Ноутбук M4 Air");
-          expect((yield* environment.getDescriptor).environmentId).toBe(detected.environmentId);
-          yield* settings.updateSettings({ environmentName: "" });
-          expect((yield* environment.getDescriptor).label).toBe(detected.label);
-        }).pipe(Effect.provide(Layer.fresh(environmentLayer)));
-      }),
-  );
-
   it.effect("publishes proven install ownership only for manually updated servers", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -142,8 +101,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         }).pipe(
           Effect.provide(
             ServerEnvironment.layer.pipe(
-              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(layerEmptySecretStore),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(ServerConfig.layer({ ...config, mode })),
             ),
           ),
@@ -335,7 +294,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(second.capabilities.threadPullRequestLinking).toBe(true);
       expect(second.capabilities.serverResolvedCommandContext).toBe(true);
       expect(second.capabilities.projectProviderInstanceOverrides).toBe(true);
+      expect(second.capabilities.wsAckWindow).toBe(4);
       expect(second.capabilities.agentActivityPublishing).toBe(false);
+    }),
+  );
+
+  it.effect("names itself from settings and falls back to the machine name", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-server-environment-name-test-",
+      });
+      yield* Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+        const machineName = (yield* serverEnvironment.getDescriptor).label;
+
+        yield* settings.updateSettings({ environmentName: "Big Box" });
+        expect((yield* serverEnvironment.getDescriptor).label).toBe("Big Box");
+
+        yield* settings.updateSettings({ environmentName: "" });
+        expect((yield* serverEnvironment.getDescriptor).label).toBe(machineName);
+      }).pipe(
+        Effect.provide(
+          ServerEnvironment.layer.pipe(
+            Layer.provideMerge(ServerSettings.layerTest()),
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+          ),
+        ),
+      );
     }),
   );
 
@@ -347,8 +335,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       });
       const layerTest = Layer.mergeAll(
         ServerEnvironment.layer.pipe(
-          Layer.provide(ServerSettings.layerTest()),
           Layer.provide(ServerSecretStore.layer),
+          Layer.provide(ServerSettings.layerTest()),
         ),
         ServerSecretStore.layer,
       ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)));

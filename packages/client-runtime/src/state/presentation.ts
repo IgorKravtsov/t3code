@@ -9,15 +9,8 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import {
-  AVAILABLE_CONNECTION_STATE,
-  BearerConnectionTarget,
-  PrimaryConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionTarget,
-  type ConnectionTarget,
-  type SupervisorConnectionState,
-} from "../connection/model.ts";
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
 import {
   connectionCatalogDisplayUrl,
   presentConnectionState,
@@ -26,34 +19,58 @@ import {
   type EnvironmentPresentation,
   type EnvironmentServerConfig,
 } from "../connection/presentation.ts";
-import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { hasRelayRoute } from "../connection/routes.ts";
-
-// Rebuilt through its class: a spread copy drops the prototype that Schema encoding needs.
-function relabelTarget(target: ConnectionTarget, label: string): ConnectionTarget {
-  switch (target._tag) {
-    case "PrimaryConnectionTarget":
-      return new PrimaryConnectionTarget({ ...target, label });
-    case "BearerConnectionTarget":
-      return new BearerConnectionTarget({ ...target, label });
-    case "RelayConnectionTarget":
-      return new RelayConnectionTarget({ ...target, label });
-    case "SshConnectionTarget":
-      return new SshConnectionTarget({ ...target, label });
-  }
-}
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
     return false;
   }
-  for (const [key, value] of left) {
-    if (right.get(key) !== value) {
+  const leftIter = left.entries();
+  const rightIter = right.entries();
+  for (let index = 0; index < left.size; index += 1) {
+    const leftEntry = leftIter.next().value!;
+    const rightEntry = rightIter.next().value!;
+    if (leftEntry[0] !== rightEntry[0] || leftEntry[1] !== rightEntry[1]) {
       return false;
     }
   }
   return true;
+}
+
+/** Places pinned environments ahead of unpinned ones while keeping each group's relative order. */
+export function orderPinnedEnvironmentsFirst<T>(
+  items: ReadonlyArray<T>,
+  isPinned: (item: T) => boolean,
+): ReadonlyArray<T> {
+  let sawUnpinned = false;
+  let needsReorder = false;
+  for (const item of items) {
+    if (isPinned(item)) {
+      if (sawUnpinned) {
+        needsReorder = true;
+        break;
+      }
+    } else {
+      sawUnpinned = true;
+    }
+  }
+  if (!needsReorder) {
+    return items;
+  }
+  const pinned: T[] = [];
+  const rest: T[] = [];
+  for (const item of items) {
+    if (isPinned(item)) pinned.push(item);
+    else rest.push(item);
+  }
+  return [...pinned, ...rest];
+}
+
+function orderedCatalogEntries(
+  entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>,
+): ReadonlyArray<readonly [EnvironmentId, ConnectionCatalogEntry]> {
+  return orderPinnedEnvironmentsFirst([...entries.entries()], ([, entry]) => entry.pinned === true);
 }
 
 function sameConnection(
@@ -99,13 +116,8 @@ export function createEnvironmentPresentationAtoms<E>(input: {
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
 }) {
-  const presentationAtom = Atom.family((environmentId: EnvironmentId) => {
-    let labeledEntry: {
-      source: ConnectionCatalogEntry;
-      label: string;
-      value: ConnectionCatalogEntry;
-    } | null = null;
-    return Atom.make((get) => {
+  const presentationAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
       const entry = get(input.catalogValueAtom).entries.get(environmentId);
       if (entry === undefined) {
         return null;
@@ -115,22 +127,6 @@ export function createEnvironmentPresentationAtoms<E>(input: {
         () => AVAILABLE_CONNECTION_STATE,
       );
       const previous = Option.getOrNull(get.self<EnvironmentPresentation | null>());
-      const serverConfig = get(input.serverConfigValueAtom(environmentId));
-      const label =
-        serverConfig?.environment.capabilities.environmentName === true
-          ? serverConfig.environment.label
-          : entry.target.label;
-      // Keep route consumers stable through unrelated provider/settings refreshes.
-      if (labeledEntry?.source !== entry || labeledEntry.label !== label) {
-        labeledEntry = {
-          source: entry,
-          label,
-          value:
-            label === entry.target.label
-              ? entry
-              : { ...entry, target: relabelTarget(entry.target, label) },
-        };
-      }
       // The supervisor never publishes this placeholder; an enabled one starts out connecting.
       const connection: EnvironmentConnectionPresentation =
         entry.unsupportedReason !== undefined
@@ -139,12 +135,15 @@ export function createEnvironmentPresentationAtoms<E>(input: {
             ? { phase: "connecting", error: null, traceId: null }
             : presentConnectionState(state);
       const next = {
-        entry: labeledEntry.value,
+        entry,
         connection:
           previous !== null && sameConnection(previous.connection, connection)
             ? previous.connection
             : connection,
-        serverConfig: withoutProviders(serverConfig, previous?.serverConfig ?? null),
+        serverConfig: withoutProviders(
+          get(input.serverConfigValueAtom(environmentId)),
+          previous?.serverConfig ?? null,
+        ),
         refusedRouteIds:
           previous !== null && sameRouteIds(previous.refusedRouteIds, state.refusedRouteIds)
             ? previous.refusedRouteIds
@@ -157,8 +156,8 @@ export function createEnvironmentPresentationAtoms<E>(input: {
         previous.refusedRouteIds === next.refusedRouteIds
         ? previous
         : next;
-    }).pipe(Atom.withLabel(`environment-presentation:${environmentId}`));
-  });
+    }).pipe(Atom.withLabel(`environment-presentation:${environmentId}`)),
+  );
 
   const connectionPhaseAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(presentationAtom(environmentId))?.connection.phase),
@@ -167,7 +166,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
   let previous: ReadonlyMap<EnvironmentId, EnvironmentPresentation> = new Map();
   const presentationsAtom = Atom.make((get) => {
     const next = new Map<EnvironmentId, EnvironmentPresentation>();
-    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
+    for (const [environmentId] of orderedCatalogEntries(get(input.catalogValueAtom).entries)) {
       const presentation = get(presentationAtom(environmentId));
       if (presentation !== null) {
         next.set(environmentId, presentation);
@@ -253,11 +252,17 @@ export interface EnvironmentConnectionSummary {
   readonly displayUrl: string;
   readonly isRelayManaged: boolean;
   readonly isEnabled: boolean;
+  readonly isPinned: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
   /** `connectionError` as marked text; display sites resolve it with `resolveMarkedText`. */
   readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
+  /**
+   * A machine that is often offline (`alwaysOn: false`) does not answer. That is its normal
+   * state, so a workspace does not wait for it or report it.
+   */
+  readonly isExpectedOffline?: boolean;
 }
 
 export function projectEnvironmentConnectionSummary(
@@ -270,13 +275,24 @@ export function projectEnvironmentConnectionSummary(
     displayUrl: connectionCatalogDisplayUrl(environment.entry) ?? "",
     isRelayManaged: hasRelayRoute(environment.entry),
     isEnabled: environment.entry.enabled,
+    isPinned: environment.entry.pinned === true,
     connectionState: environment.connection.phase,
     connectionError: environment.connection.error,
     ...(environment.connection.i18nError === undefined
       ? {}
       : { i18nConnectionError: environment.connection.i18nError }),
     connectionErrorTraceId: environment.connection.traceId,
+    isExpectedOffline: isExpectedOffline(environment),
   };
+}
+
+function isExpectedOffline(environment: EnvironmentPresentation): boolean {
+  return (
+    environment.serverConfig?.environment.alwaysOn === false &&
+    (environment.connection.phase === "connecting" ||
+      (environment.connection.phase === "reconnecting" &&
+        environment.connection.awaitingApproval !== true))
+  );
 }
 
 export function createEnvironmentSummaryAtoms(input: {
@@ -286,7 +302,9 @@ export function createEnvironmentSummaryAtoms(input: {
   ) => Atom.Atom<EnvironmentPresentation | null>;
 }) {
   const environmentIdsAtom = Atom.make((get) => {
-    const next = [...get(input.catalogValueAtom).entries.keys()];
+    const next = orderedCatalogEntries(get(input.catalogValueAtom).entries).map(
+      ([environmentId]) => environmentId,
+    );
     const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>());
     return previous !== null &&
       previous.length === next.length &&
@@ -295,10 +313,12 @@ export function createEnvironmentSummaryAtoms(input: {
       : next;
   });
   const identitiesAtom = Atom.make((get) => {
-    const next = [...get(input.catalogValueAtom).entries].map(([environmentId, entry]) => ({
-      environmentId,
-      label: get(input.presentationAtom(environmentId))?.entry.target.label ?? entry.target.label,
-    }));
+    const next = orderedCatalogEntries(get(input.catalogValueAtom).entries).map(
+      ([environmentId, entry]) => ({
+        environmentId,
+        label: entry.target.label,
+      }),
+    );
     const previous = Option.getOrNull(
       get.self<ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>>(),
     );
@@ -325,9 +345,11 @@ export function createEnvironmentSummaryAtoms(input: {
         previous.displayUrl === next.displayUrl &&
         previous.isRelayManaged === next.isRelayManaged &&
         previous.isEnabled === next.isEnabled &&
+        previous.isPinned === next.isPinned &&
         previous.connectionState === next.connectionState &&
         previous.connectionError === next.connectionError &&
-        previous.connectionErrorTraceId === next.connectionErrorTraceId
+        previous.connectionErrorTraceId === next.connectionErrorTraceId &&
+        previous.isExpectedOffline === next.isExpectedOffline
       )
         return previous;
       return next;
@@ -335,7 +357,7 @@ export function createEnvironmentSummaryAtoms(input: {
   );
   const environmentsAtom = Atom.make((get) => {
     const next: Array<EnvironmentConnectionSummary> = [];
-    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
+    for (const [environmentId] of orderedCatalogEntries(get(input.catalogValueAtom).entries)) {
       const environment = get(environmentAtom(environmentId));
       if (environment !== null) next.push(environment);
     }

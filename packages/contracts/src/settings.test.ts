@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
+import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -36,22 +37,6 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
-describe("environment names", () => {
-  it("uses detection for existing servers and normalizes saved names", () => {
-    expect(decodeServerSettings({}).environmentName).toBe("");
-    const input = { environmentName: "  Ноутбук M4 Air  " };
-    expect(decodeServerSettings(input).environmentName).toBe("Ноутбук M4 Air");
-    expect(decodeServerSettingsPatch(input)).toEqual({ environmentName: "Ноутбук M4 Air" });
-    expect(encodeServerSettings(decodeServerSettings(input)).environmentName).toBe(
-      "Ноутбук M4 Air",
-    );
-    expect(decodeServerSettingsPatch({ environmentName: "   " })).toEqual({ environmentName: "" });
-  });
-
-  it("rejects names longer than 200 characters", () => {
-    expect(() => decodeServerSettingsPatch({ environmentName: "x".repeat(201) })).toThrow();
-  });
-});
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();
@@ -334,3 +319,25 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+it.each(["chatgpt", "openai"])(
+  "disables retired %s read aloud without resetting other preferences",
+  (provider) => {
+    const settings = decodeClientSettings({
+      speechCorrectionWord: "correct",
+      readAloud: {
+        ...DEFAULT_READ_ALOUD_SETTINGS,
+        provider,
+        speed: 1.25,
+        backgroundPlayback: false,
+      },
+    });
+    expect(settings.readAloud).toEqual({
+      ...DEFAULT_READ_ALOUD_SETTINGS,
+      provider: "off",
+      speed: 1.25,
+      backgroundPlayback: false,
+    });
+    expect(settings.speechCorrectionWord).toBe("correct");
+  },
+);

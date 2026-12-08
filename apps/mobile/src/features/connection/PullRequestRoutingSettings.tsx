@@ -13,7 +13,6 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { useEnvironments } from "../../state/environments";
 import { environmentCatalog } from "../../connection/catalog";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -43,7 +42,6 @@ const options: ReadonlyArray<{
 ];
 
 export function PullRequestRoutingSettings() {
-  const { environments } = useEnvironments();
   const gt = useGT();
   const m = useMessages();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
@@ -58,9 +56,6 @@ export function PullRequestRoutingSettings() {
       <SettingsSection title={gt`Pull request routing`}>
         {[...catalog.entries.values()].map((entry) => {
           const environmentId = entry.target.environmentId;
-          const label =
-            environments.find((environment) => environment.environmentId === environmentId)
-              ?.label ?? entry.target.label;
           const selected = pullRequestRoutingPermissionFor(entry, permissions);
           const disabled =
             !catalog.isReady || saving || pullRequestRoutingConnectionKey(entry) === null;
@@ -68,13 +63,15 @@ export function PullRequestRoutingSettings() {
             <View key={environmentId}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt`${{ environment: label }} pull request routing`}
+                accessibilityLabel={gt`${{ environment: entry.target.label }} pull request routing`}
                 accessibilityState={{ expanded: expanded === environmentId }}
                 className="flex-row items-center gap-3 p-4"
                 onPress={() => setExpanded(expanded === environmentId ? null : environmentId)}
               >
                 <View className="min-w-0 flex-1 gap-0.5">
-                  <Text className="text-base font-t3-bold text-foreground">{label}</Text>
+                  <Text className="text-base font-t3-bold text-foreground">
+                    {entry.target.label}
+                  </Text>
                   <Text className="text-xs text-foreground-muted" numberOfLines={1}>
                     {connectionCatalogDisplayUrl(entry) ?? "T3 Connect"}
                   </Text>

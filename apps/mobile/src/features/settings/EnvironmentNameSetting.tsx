@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { View } from "react-native";
-import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
+import {
+  ENVIRONMENT_NAME_MAX_LENGTH,
+  type EnvironmentId,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 
@@ -16,6 +21,7 @@ export function EnvironmentNameSetting(props: {
   readonly config: ServerConfig | null;
   readonly allowed: boolean;
 }) {
+  const gt = useGT();
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -23,6 +29,7 @@ export function EnvironmentNameSetting(props: {
   const supported = props.config?.environment.capabilities.environmentName === true;
   const disabled = !props.allowed || !supported || saving;
   const name = draft ?? props.config?.settings.environmentName ?? "";
+  const renameFailed = gt`Could not rename environment.`;
   async function save(value: string) {
     if (disabled) return;
     setSaving(true);
@@ -35,28 +42,28 @@ export function EnvironmentNameSetting(props: {
       if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
       setDraft(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not rename environment.");
+      setError(cause instanceof Error ? cause.message : renameFailed);
     } finally {
       setSaving(false);
     }
   }
   return (
-    <SettingsSection title="Environment name">
+    <SettingsSection title={gt`Environment name`}>
       <View className="gap-3 p-4">
         <ConnectionFormField
-          label="Name"
+          label={gt({ context: "noun, environment name field" })`Name`}
           value={name}
-          placeholder={props.config?.environment.label ?? "My laptop"}
-          maxLength={200}
+          placeholder={props.config?.environment.label ?? gt`My laptop`}
+          maxLength={ENVIRONMENT_NAME_MAX_LENGTH}
           editable={!disabled}
           onChangeText={setDraft}
         />
         <Text className="text-sm text-foreground-muted">
           {!supported
-            ? "Connect to an updated server to rename this environment."
+            ? gt`Connect to an updated server to rename this environment.`
             : !props.allowed
-              ? "Your session cannot change this environment's settings."
-              : "Shared by all clients connected to this machine. Leave empty to use its detected name."}
+              ? gt`Your session cannot change this environment's settings.`
+              : gt`Shared by all clients connected to this machine. Leave empty to use its detected name.`}
         </Text>
         {error ? (
           <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
@@ -66,7 +73,7 @@ export function EnvironmentNameSetting(props: {
       </View>
       <SettingsActionRow
         icon="checkmark"
-        label="Save name"
+        label={gt`Save name`}
         disabled={disabled}
         loading={saving}
         onPress={() => {
@@ -75,7 +82,7 @@ export function EnvironmentNameSetting(props: {
       />
       <SettingsActionRow
         icon="arrow.clockwise"
-        label="Use detected name"
+        label={gt`Use detected name`}
         disabled={disabled || !props.config?.settings.environmentName}
         onPress={() => {
           void save("");

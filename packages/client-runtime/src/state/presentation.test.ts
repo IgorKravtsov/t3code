@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
 import { AVAILABLE_CONNECTION_STATE, PrimaryConnectionTarget } from "../connection/model.ts";
 import {
   createEnvironmentPresentationAtoms,
@@ -11,7 +12,10 @@ import type { EnvironmentCatalogState } from "./connections.ts";
 
 const FIRST = EnvironmentId.make("first");
 const SECOND = EnvironmentId.make("second");
-function entry(environmentId: EnvironmentId, label = environmentId as string) {
+function entry(
+  environmentId: EnvironmentId,
+  label = environmentId as string,
+): ConnectionCatalogEntry {
   return {
     target: new PrimaryConnectionTarget({
       environmentId,
@@ -52,43 +56,6 @@ function harness() {
 }
 
 describe("environment summary subscriptions", () => {
-  it("uses the server name for all summaries, including cached/offline names, without changing other machines", () => {
-    const clients = [harness(), harness()];
-    try {
-      for (const h of clients) {
-        const ids = h.registry.get(h.environmentIdsAtom);
-        for (const label of ["Ноутбук M4 Air", "Host automatic name"]) {
-          h.registry.set(h.configs(FIRST), {
-            ...config(),
-            environment: {
-              ...config().environment,
-              environmentId: FIRST,
-              label,
-              capabilities: { ...config().environment.capabilities, environmentName: true },
-            },
-          });
-          expect(h.registry.get(h.identitiesAtom)).toEqual([
-            { environmentId: FIRST, label },
-            { environmentId: SECOND, label: "second" },
-          ]);
-          expect(h.registry.get(h.environmentsAtom)[0]?.environmentLabel).toBe(label);
-          expect(h.registry.get(h.full.presentationAtom(FIRST))?.entry.target.label).toBe(label);
-          expect(h.registry.get(h.environmentIdsAtom)).toBe(ids);
-          expect(Option.getOrThrow(AsyncResult.value(h.registry.get(h.state))).phase).toBe(
-            "available",
-          );
-        }
-        const beforeRefresh = h.registry.get(h.full.presentationAtom(FIRST))?.entry;
-        const currentConfig = h.registry.get(h.configs(FIRST))!;
-        h.registry.set(h.configs(FIRST), { ...currentConfig, cwd: "/another-workspace" });
-        expect(h.registry.get(h.full.presentationAtom(FIRST))?.entry).toBe(beforeRefresh);
-        // The catalog still owns routes and credentials; renaming never reconnects it.
-        expect(h.registry.get(h.catalog).entries.get(FIRST)?.target.label).toBe("first");
-      }
-    } finally {
-      clients.forEach((h) => h.registry.dispose());
-    }
-  });
   it("tracks loaded configs across environments, config loss and removal", () => {
     const h = harness();
     const stop = h.registry.subscribe(h.pullRequestsSupportedAtom, () => {});
@@ -149,6 +116,58 @@ describe("presentations with providers", () => {
       expect(h.registry.get(atom).get(SECOND)?.serverConfig?.cwd).toBe("/second");
     } finally {
       stop();
+      h.registry.dispose();
+    }
+  });
+
+  it("orders pinned environments first and re-emits when pin state changes", () => {
+    const h = harness();
+    const stopPresentations = h.registry.subscribe(h.full.presentationsAtom, () => {});
+    const stopSummaries = h.registry.subscribe(h.environmentsAtom, () => {});
+    try {
+      expect([...h.registry.get(h.full.presentationsAtom).keys()]).toEqual([FIRST, SECOND]);
+      expect(h.registry.get(h.environmentIdsAtom)).toEqual([FIRST, SECOND]);
+      expect(
+        h.registry.get(h.environmentsAtom).map((env) => [env.environmentId, env.isPinned]),
+      ).toEqual([
+        [FIRST, false],
+        [SECOND, false],
+      ]);
+
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([
+          [FIRST, entry(FIRST)],
+          [SECOND, { ...entry(SECOND), pinned: true }],
+        ]),
+      });
+
+      expect([...h.registry.get(h.full.presentationsAtom).keys()]).toEqual([SECOND, FIRST]);
+      expect(h.registry.get(h.environmentIdsAtom)).toEqual([SECOND, FIRST]);
+      expect(h.registry.get(h.identitiesAtom).map((item) => item.environmentId)).toEqual([
+        SECOND,
+        FIRST,
+      ]);
+      expect(
+        h.registry.get(h.environmentsAtom).map((env) => [env.environmentId, env.isPinned]),
+      ).toEqual([
+        [SECOND, true],
+        [FIRST, false],
+      ]);
+
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([
+          [FIRST, entry(FIRST)],
+          [SECOND, entry(SECOND)],
+        ]),
+      });
+
+      expect([...h.registry.get(h.full.presentationsAtom).keys()]).toEqual([FIRST, SECOND]);
+      expect(h.registry.get(h.environmentIdsAtom)).toEqual([FIRST, SECOND]);
+    } finally {
+      stopPresentations();
+      stopSummaries();
       h.registry.dispose();
     }
   });

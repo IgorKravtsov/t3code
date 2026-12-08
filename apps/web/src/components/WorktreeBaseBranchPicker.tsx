@@ -80,12 +80,15 @@ export function WorktreeBaseBranchPicker({
     if (statusReady) reconcileRefs();
   }, [statusReady]);
   const branches = usePaginatedBranches(
-    { environmentId, cwd, query: sanitizeNewRefName(query) },
+    { environmentId, cwd: open ? cwd : null, query: sanitizeNewRefName(query) },
     { includeMatchingRemoteRefs: freeform },
     messages,
   );
+  const listedSelectedRef = value
+    ? branches.refs.find((branch) => branch.name === value)
+    : undefined;
   const selectedRefQuery = useEnvironmentQuery(
-    cwd && value && !freeform
+    cwd && value && startFromOrigin && listedSelectedRef === undefined
       ? vcsEnvironment.listRefs({
           environmentId,
           input: { cwd, query: value, limit: 10 },
@@ -93,8 +96,7 @@ export function WorktreeBaseBranchPicker({
       : null,
   );
   const selectedRef =
-    branches.refs.find((branch) => branch.name === value) ??
-    selectedRefQuery.data?.refs.find((branch) => branch.name === value);
+    listedSelectedRef ?? selectedRefQuery.data?.refs.find((branch) => branch.name === value);
   const label = freeform
     ? value || placeholder || gt`Select ref`
     : resolveBranchTriggerLabel(
