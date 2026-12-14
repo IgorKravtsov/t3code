@@ -68,6 +68,18 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/projects"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentProjects: {
+      ...actual.environmentProjects,
+      get projectsAtom() {
+        return projectsAtom as never;
+      },
+    },
+  };
+});
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -77,6 +89,8 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
   getClientSettings: (() => ({
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
+    sidebarProjectGroupingMode: "repository",
+    sidebarProjectGroupingOverrides: {},
   })) as never,
 }));
 vi.mock(import("../threadNotifications"), async (original) => ({
@@ -91,6 +105,7 @@ vi.mock(import("../t4/threadNotificationPreview"), async (original) => ({
   loadThreadNotificationPreview: state.preview,
 }));
 
+import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
@@ -98,6 +113,19 @@ const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
+const projectsAtom = Atom.make(
+  ["project", "other"].map((id) => ({
+    id,
+    environmentId: "one",
+    title: id,
+    workspaceRoot: `/repo/${id}`,
+    repositoryIdentity: null,
+    defaultModelSelection: null,
+    createdAt: "2026-09-13T07:00:00.000Z",
+    updatedAt: "2026-09-13T07:00:00.000Z",
+    scripts: [],
+  })),
+);
 state.shells = { set: (id, value) => registry.set(shellAtom(id), value) };
 
 class TestNotification extends EventTarget {
@@ -207,6 +235,8 @@ function setup() {
   state.inApp = false;
   state.settingsListeners.clear();
   state.preview.mockResolvedValue(null);
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   state.shells.set("one", shell());
   state.shells.set("two", shell());
@@ -480,4 +510,47 @@ it("gives each Windows notification for a thread its own tag and closes the prev
     to: "/$environmentId/$threadId",
     params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
   });
+});
+
+it("follows this tab's project filter without replaying suppressed alerts", async () => {
+  await using app = setup();
+  app.start();
+  const completed = (turnId: string, completedAt: string) =>
+    shell({ latestTurn: { turnId, state: "completed", completedAt } });
+  // T4 titles the notification with the thread name and states the status in its body.
+  const bodies = () => TestNotification.sent.map(({ options }) => options.body);
+
+  useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
+  state.shells.set("one", completed("turn", "2026-09-13T07:00:01.000Z"));
+  expect(bodies()).toEqual([]);
+  expect(state.sound).not.toHaveBeenCalled();
+
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+  expect(bodies()).toEqual([]);
+
+  state.shells.set(
+    "one",
+    shell({ latestTurn: { turnId: "next", state: "running", completedAt: null } }),
+  );
+  state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
+  await vi.waitFor(() => expect(bodies()).toEqual(["Thread completed"]));
+
+  useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
+  expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("notifies like the sidebar when the filtered project has not loaded", async () => {
+  await using app = setup();
+  useUiStateStore.setState({ sidebarProjectScopeKeys: ["offline:/repo/elsewhere"] });
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map(({ options }) => options.body)).toEqual(["Thread completed"]),
+  );
 });
