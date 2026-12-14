@@ -106,8 +106,8 @@ diff --git a/apps/desktop/src/electron/ElectronProtocol.ts b/apps/desktop/src/el
 index 7563898f43..00455c37be 100644
 --- a/apps/desktop/src/electron/ElectronProtocol.ts
 +++ b/apps/desktop/src/electron/ElectronProtocol.ts
-@@ -13,8 +13,8 @@ import * as Scope from "effect/Scope";
- import * as Electron from "electron";
+@@ -16,8 +16,8 @@ import { unavailableHtml } from "../window/DesktopFrontendPages.ts";
+ import { proxyRequest } from "./FrontendServer.ts";
  
  export const DESKTOP_HOST = "app";
 -const DESKTOP_PRODUCTION_SCHEME = "t3code";
