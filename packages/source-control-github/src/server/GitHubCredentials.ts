@@ -15,7 +15,10 @@ import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
+import {
+  hostAccountsFor,
+  readSourceControlHostSettings,
+} from "@t3tools/source-control-core/shared/definition";
 import {
   requireSettingsSecretLiteral,
   type ServerSettings,
@@ -44,6 +47,8 @@ export interface GitHubCredential {
   /** The gh login the token belongs to, when gh named it. */
   readonly account?: string;
   readonly fingerprint: string;
+  /** An owner or repository rule in Settings picked this login, not the host's own choice. */
+  readonly ruled?: boolean;
 }
 
 const SETTINGS = "Settings → Source control & issues";
@@ -141,8 +146,13 @@ export type GitHubCredentialUnavailableError =
 export class GitHubCredentials extends Context.Service<
   GitHubCredentials,
   {
+    /**
+     * The token for a repository on `host`, given as `owner/name` or just its owner. Without one,
+     * or for one Settings have no rule for, it is the host's account.
+     */
     readonly get: (
       host: string,
+      repository?: string | null,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
     /** The token saved in Settings for `host`, which outranks every other source. */
     readonly saved: (
@@ -174,7 +184,8 @@ export function isGitHubHost(host: string): boolean {
   return HOSTNAME.test(host);
 }
 
-function isGitHubDotCom(host: string): boolean {
+/** Hosts gh treats as GitHub.com-like for `GH_TOKEN`: github.com and GHE.com data residency. */
+export function isGitHubDotCom(host: string): boolean {
   return host === "github.com" || host.endsWith(".ghe.com");
 }
 
@@ -318,24 +329,23 @@ export const make = Effect.gen(function* () {
       Effect.map((token) => token.trim() || null),
     );
 
-  /** Cache key: the host, its pinned account and the asking checkout, so a change misses it. */
-  const cacheKey = (host: string, account: string | undefined, directory: string | null) =>
-    [host, account ?? "", directory ?? ""].join("\u0000");
+  const cacheKey = (host: string, accounts: ReadonlyArray<string>, directory: string | null) =>
+    [host, directory ?? "", ...accounts].join("\u0000");
 
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
-    const [host = key, pinned = "", asked = ""] = key.split("\u0000");
-    const choice = pinned || undefined;
+    const [host = key, asked, ...accounts] = key.split("\u0000");
     const directory = asked || undefined;
     const fromEnv = environmentToken(host, environment);
-    const { token, account } =
-      fromEnv !== null
-        ? { token: fromEnv, account: undefined }
-        : choice === undefined
-          ? yield* fromActive(host, directory)
-          : yield* fromGh(host, choice, directory).pipe(
-              Effect.map((token) => ({ token, account: choice as string | undefined })),
-              Effect.catchTags({ GitHubNotSignedInError: () => fromActive(host, directory) }),
-            );
+    let selected: { readonly token: string; readonly account: string | undefined } | null =
+      fromEnv === null ? null : { token: fromEnv, account: undefined };
+    for (const choice of accounts) {
+      if (selected !== null) break;
+      selected = yield* fromGh(host, choice, directory).pipe(
+        Effect.map((token) => ({ token, account: choice as string | undefined })),
+        Effect.catchTags({ GitHubNotSignedInError: () => Effect.succeed(null) }),
+      );
+    }
+    const { token, account } = selected ?? (yield* fromActive(host, directory));
     return {
       host,
       token: Redacted.make(token),
@@ -377,24 +387,30 @@ export const make = Effect.gen(function* () {
   });
 
   return GitHubCredentials.of({
-    get: Effect.fn("GitHubCredentials.get")(function* (rawHost) {
+    get: Effect.fn("GitHubCredentials.get")(function* (rawHost, repository) {
       const host = normalizeHost(rawHost);
       const fromSettings = yield* saved(host);
       if (Option.isSome(fromSettings)) return fromSettings.value;
-      return yield* Cache.get(
+      const choice = yield* hostChoice(host);
+      const credential = yield* Cache.get(
         cache,
-        cacheKey(host, (yield* hostChoice(host))?.account, yield* CredentialDirectory),
+        cacheKey(host, hostAccountsFor(choice, repository), yield* CredentialDirectory),
       );
+      const { account: _hostAccount, ...rules } = choice ?? {};
+      return credential.source === "gh" &&
+        credential.account !== undefined &&
+        hostAccountsFor({ enabled: true, ...rules }, repository).includes(credential.account)
+        ? { ...credential, ruled: true }
+        : credential;
     }),
     saved,
     fingerprint: fingerprintOf,
     invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {
       const host = normalizeHost(rawHost);
-      // Every checkout may hold the refused token, so all of the host's entries are asked again.
       return Cache.keys(cache).pipe(
         Effect.flatMap((keys) =>
           Effect.forEach(
-            [...keys].filter((key) => key.split("\u0000")[0] === host),
+            [...keys].filter((key) => key === host || key.startsWith(`${host}\u0000`)),
             (key) => Cache.invalidate(cache, key),
             { discard: true },
           ),

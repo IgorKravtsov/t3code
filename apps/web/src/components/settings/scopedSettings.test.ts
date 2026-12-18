@@ -319,6 +319,14 @@ describe("scoped settings writes", () => {
     });
   });
 
+  it("keeps a machine's name local instead of copying it to other environments", () => {
+    const patch = { environmentName: "Ноутбук M4 Air", sidebarAutoSettleOnMerge: false };
+    const plan = planScopedSettingsPatch(named, environments, patch);
+    expect(plan.serverWrites.map(({ environmentId, patch }) => ({ environmentId, patch }))).toEqual(
+      [{ environmentId: server.environmentId, patch }],
+    );
+  });
+
   it("keeps worktree defaults on the selected project and environment", () => {
     const plan = planScopedSettingsPatch(checkout, [laptop, server], {
       defaultWorktreeBaseBranch: "origin/GA",
