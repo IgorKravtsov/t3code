@@ -46,6 +46,7 @@ function harness(
   tokens: Record<string, string> = {},
   activeLogin: string | null = "personal",
   tokenTimesOut = false,
+  loginAtDefaultLookup = activeLogin,
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
   const answer: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
@@ -65,6 +66,7 @@ function harness(
           stderrTruncated: false,
         };
       }
+      if (!input.args.includes("--user")) activeLogin = loginAtDefaultLookup;
       const user = input.args[input.args.indexOf("--user") + 1];
       if (input.args.includes("--user") && user !== undefined && signedOut.includes(user)) {
         return {
@@ -159,8 +161,7 @@ describe("GitHubCredentials", () => {
       expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
       expect(Redacted.value((yield* inWork).token)).toBe("work-token");
       expect((yield* inWork).account).toBe("work");
-      // gh config, then that login's token, once per checkout.
-      expect(calls).toHaveLength(4);
+      expect(calls.filter(([command]) => command === "auth")).toHaveLength(2);
     }).pipe(Effect.provide(layer));
   });
   it.effect("lets an environment token win over a pinned account, as gh does", () => {
@@ -182,6 +183,9 @@ describe("GitHubCredentials", () => {
       const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
       const active = yield* credentials.get("github.com");
       expect(Redacted.value(active.token)).toBe("active-token");
+      expect(calls.filter((args) => args[0] === "auth")).toEqual([
+        ["auth", "token", "--hostname", "github.com"],
+      ]);
       // gh names its active login, so an error can say whose token was refused.
       expect(active.account).toBe("personal");
       expect(GitHubCredentials.credentialAccessHint(active)).toContain(
@@ -209,7 +213,7 @@ describe("GitHubCredentials", () => {
 
       yield* settings.update({ sourceControlHosts: { github: { hosts: {} } } });
       expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(4);
     }).pipe(Effect.provide(layer));
   });
 
@@ -264,8 +268,27 @@ describe("GitHubCredentials", () => {
       expect(calls).toEqual([
         ["auth", "token", "--hostname", "github.com", "--user", "gone"],
         ["config", "get", "user", "--host", "github.com"],
-        ["auth", "token", "--hostname", "github.com", "--user", "personal"],
+        ["auth", "token", "--hostname", "github.com"],
+        ["config", "get", "user", "--host", "github.com"],
       ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not attribute a fallback token to a rule if gh switches accounts", () => {
+    const { layer } = harness(
+      { "github.com": { owners: { acme: "work" } } },
+      ["work"],
+      {},
+      "work",
+      false,
+      "personal",
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const credential = yield* credentials.get("github.com", "acme/web");
+      expect(Redacted.value(credential.token)).toBe("active-token");
+      expect(credential.account).toBeUndefined();
+      expect(credential.ruled).toBeUndefined();
     }).pipe(Effect.provide(layer));
   });
 
