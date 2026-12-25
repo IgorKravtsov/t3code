@@ -1700,7 +1700,6 @@ function ThreadRouteContent(
         historyControls={historyControls}
         activeThreadBusy={composer.activeThreadBusy}
         canStopThread={stopTarget !== null}
-        isStoppingThread={!awaitingBootstrapTurn && composer.stopRequested}
         queuedRunEdit={composer.queuedRunEdit}
         composerDraftKey={composer.composerDraftKey}
         followUpBehavior={composer.followUpBehavior}

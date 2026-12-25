@@ -29,7 +29,6 @@ import {
   deriveThreadActivityRun,
   deriveThreadStructureRuntime,
   threadRuntimeHasInterruptibleRun,
-  threadRuntimeStopRequested,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useEffect, useRef, useState } from "react";
 
@@ -508,10 +507,6 @@ export function useThreadComposerState(input: {
   const interruptibleRunId = threadRuntimeHasInterruptibleRun(selectedThreadRuntime)
     ? (selectedThreadRuntime?.activeRunId ?? null)
     : null;
-  const stopRequested = threadRuntimeStopRequested(
-    selectedThreadRuntime,
-    selectedThreadProjection?.projection.turnItems,
-  );
 
   const cancelQueuedRunEdit = () => {
     if (selectedThreadKey === null || savingQueuedEditRef.current) return;
@@ -1130,7 +1125,6 @@ export function useThreadComposerState(input: {
     interactionMode,
     activeThreadBusy,
     interruptibleRunId,
-    stopRequested,
     onChangeDraftMessage,
     onPickDraftMedia,
     onPickDraftFiles,

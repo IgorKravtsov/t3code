@@ -33,7 +33,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 
-import * as GitHubCredentials from "./GitHubCredentials.ts";
 import { ACCESS_HINT_STAKES, GH_PROCESS_CONCURRENCY } from "./GitHubCredentials.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubRest from "./GitHubRest.ts";
@@ -1136,7 +1135,7 @@ export const make = Effect.gen(function* () {
     return { title: subject.title, body: subject.body ?? null };
   });
 
-  const service = SourceControlProvider.SourceControlProvider.of({
+  return SourceControlProvider.SourceControlProvider.of({
     kind: SourceControlProviderKind.make("github"),
     refineRepositoryIdentity,
     resolveRemoteWebHost: Effect.fn("GitHubSourceControlProvider.resolveRemoteWebHost")(
@@ -1412,25 +1411,5 @@ export const make = Effect.gen(function* () {
         );
       },
     ),
-  });
-  // `gh` hands over the token from the checkout, so a per-directory account wrapper applies.
-  // Untraced: every wrapped method opens its own span.
-  const inCheckout = <I extends { readonly cwd: string }, A, E, R>(
-    method: (input: I) => Effect.Effect<A, E, R>,
-  ) =>
-    Effect.fnUntraced(function* (input: I) {
-      return yield* method(input).pipe(
-        Effect.provideService(GitHubCredentials.CredentialDirectory, input.cwd),
-      );
-    });
-  return SourceControlProvider.SourceControlProvider.of({
-    ...service,
-    listChangeRequests: inCheckout(service.listChangeRequests),
-    getChangeRequest: inCheckout(service.getChangeRequest),
-    createChangeRequest: inCheckout(service.createChangeRequest),
-    getRepositoryCloneUrls: inCheckout(service.getRepositoryCloneUrls),
-    createRepository: inCheckout(service.createRepository),
-    getDefaultBranch: inCheckout(service.getDefaultBranch),
-    checkoutChangeRequest: inCheckout(service.checkoutChangeRequest),
   });
 });

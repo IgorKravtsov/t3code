@@ -1124,7 +1124,6 @@ export function NewTaskDraftScreen(props: {
         connectionStateLabel={connectionState}
         activeThreadBusy={false}
         canStopThread={false}
-        isStoppingThread={false}
         queuedRunEdit={null}
         composerDraftKey={flow.draftKey}
         followUpBehavior="queue"

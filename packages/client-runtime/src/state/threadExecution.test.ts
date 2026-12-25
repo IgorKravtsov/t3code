@@ -32,7 +32,6 @@ import {
   isBackgroundWorkStopPending,
   presentRunStop,
   threadRuntimeHasInterruptibleRun,
-  threadRuntimeStopRequested,
   deriveThreadPendingBackgroundTasks,
 } from "./threadExecution.ts";
 
@@ -291,38 +290,6 @@ describe("thread execution presentation", () => {
       activeRunId: runningRun.id,
     });
     expect(threadRuntimeHasInterruptibleRun(runtime)).toBe(true);
-  });
-
-  it("reports Stop as in progress only while the stopped run is still active", () => {
-    const runningRun = run("run-stopping", 1, "running");
-    const stopRequest = {
-      id: TurnItemId.make("interrupt-request"),
-      threadId: v2Projection.thread.id,
-      runId: runningRun.id,
-      nodeId: NodeId.make("node-stopping"),
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 1,
-      type: "run_interrupt_request" as const,
-      status: "completed" as const,
-      title: "Interrupt requested",
-      startedAt: now,
-      completedAt: now,
-      updatedAt: now,
-      message: "Interrupt requested",
-    };
-    const running = { ...v2Projection, runs: [runningRun], updatedAt: now };
-    expect(threadRuntimeStopRequested(deriveThreadRuntime(running), [])).toBe(false);
-    expect(threadRuntimeStopRequested(deriveThreadRuntime(running), [stopRequest])).toBe(true);
-
-    const interrupted = {
-      ...v2Projection,
-      runs: [{ ...runningRun, status: "interrupted" as const, completedAt: now }],
-      updatedAt: now,
-    };
-    expect(threadRuntimeStopRequested(deriveThreadRuntime(interrupted), [stopRequest])).toBe(false);
   });
 
   it("marks an open run whose provider turn already ended", () => {

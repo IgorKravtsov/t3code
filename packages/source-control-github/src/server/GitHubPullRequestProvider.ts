@@ -16,7 +16,6 @@ import type {
 
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
-import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import {
   PullRequestProviderError,
@@ -435,20 +434,10 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const withCheckoutAccount = <A, E, R>(
-    input: {
-      readonly cwd: string;
-      readonly host: string;
-      readonly repository?: string | undefined;
-    },
-    effect: Effect.Effect<A, E, R>,
-  ) =>
-    policy
-      .withRepositoryAccount(
-        { host: input.host, repository: input.repository?.trim() || null },
-        effect,
-      )
-      .pipe(Effect.provideService(GitHubCredentials.CredentialDirectory, input.cwd));
+  const asRepository = (input: {
+    readonly host: string;
+    readonly repository?: string | undefined;
+  }) => ({ host: input.host, repository: input.repository?.trim() || null });
 
   const provider = {
     kind: SourceControlProviderKind.make("github"),
@@ -458,25 +447,26 @@ export const make = Effect.gen(function* () {
     batchesReads: true,
     mergeMessageRewrite: removeAgentCredits,
     // Repositories read with one credential share a viewer and batched reads.
-    credentialScope: ({ cwd, host, repository }) =>
-      policy
-        .credentialScope(host, repository)
-        .pipe(Effect.provideService(GitHubCredentials.CredentialDirectory, cwd)),
+    credentialScope: ({ host, repository }) => policy.credentialScope(host, repository),
     getRoutingIdentity: (input) =>
-      withCheckoutAccount(input, cli.getRoutingIdentity(input)).pipe(
-        Effect.mapError(fail("routeIdentity")),
-      ),
+      policy
+        .withRepositoryAccount(asRepository(input), cli.getRoutingIdentity(input))
+        .pipe(Effect.mapError(fail("routeIdentity"))),
     withVerifiedCredential: (input, use) =>
-      withCheckoutAccount(
-        input,
-        cli.withVerifiedCredential(input, (identity) => use(identity).pipe(Effect.result)),
-      ).pipe(Effect.mapError(fail("routeIdentity")), Effect.flatMap(Effect.fromResult)),
+      policy
+        .withRepositoryAccount(
+          asRepository(input),
+          cli.withVerifiedCredential(input, (identity) => use(identity).pipe(Effect.result)),
+        )
+        .pipe(Effect.mapError(fail("routeIdentity")), Effect.flatMap(Effect.fromResult)),
 
     getViewer: (input) =>
-      withCheckoutAccount(
-        { cwd: input.cwd, host: input.host ?? "github.com", repository: input.repository },
-        cli.getViewerLogin({ cwd: input.cwd, host: input.host ?? "github.com" }),
-      ).pipe(Effect.mapError(fail("getViewer"))),
+      policy
+        .withRepositoryAccount(
+          asRepository({ host: input.host ?? "github.com", repository: input.repository }),
+          cli.getViewerLogin({ cwd: input.cwd, host: input.host ?? "github.com" }),
+        )
+        .pipe(Effect.mapError(fail("getViewer"))),
 
     listChangeRequests: (input) =>
       cli
@@ -900,13 +890,13 @@ export const make = Effect.gen(function* () {
 
   // Batched callers group by credentialScope, so every repository shares the first one's account.
   const owned =
-    <I extends { readonly host: string; readonly cwd: string }, A>(
+    <I extends { readonly host: string }, A>(
       call: (input: I) => Effect.Effect<A, PullRequestProviderError>,
       repositoryOf: (input: I) => string | undefined,
     ) =>
     (input: I) =>
-      withCheckoutAccount(
-        { cwd: input.cwd, host: input.host, repository: repositoryOf(input) },
+      policy.withRepositoryAccount(
+        asRepository({ host: input.host, repository: repositoryOf(input) }),
         call(input),
       );
   const inRepository =
@@ -914,7 +904,7 @@ export const make = Effect.gen(function* () {
       call: (input: I, ...args: Args) => Effect.Effect<A, PullRequestProviderError>,
     ) =>
     (input: I, ...args: Args) =>
-      withCheckoutAccount(input, call(input, ...args));
+      policy.withRepositoryAccount(asRepository(input), call(input, ...args));
 
   const scoped: PullRequestProviderApi = {
     ...provider,

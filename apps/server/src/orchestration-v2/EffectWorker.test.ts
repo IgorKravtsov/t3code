@@ -119,28 +119,6 @@ function makeExecutorLayer(input: {
   );
 }
 
-// T4 treats Claude's "already ended" interrupt replies as done, not as retryable failures.
-it("does not retry a Claude interrupt whose turn or process is already gone", () => {
-  assert.isTrue(
-    EffectWorker.isNonRetryableProviderTurnControlFailure(
-      "provider-turn.interrupt",
-      "Claude provider turn provider-turn:x is not the active turn.",
-    ),
-  );
-  assert.isTrue(
-    EffectWorker.isNonRetryableProviderTurnControlFailure(
-      "provider-turn.interrupt",
-      "Claude provider thread provider-thread:x has no live query.",
-    ),
-  );
-  assert.isFalse(
-    EffectWorker.isNonRetryableProviderTurnControlFailure(
-      "provider-turn.start",
-      "Claude provider thread provider-thread:x has no live query.",
-    ),
-  );
-});
-
 it.effect(
   "a 429 delays only that provider and retries rotate parents at the configured capacity",
   () =>

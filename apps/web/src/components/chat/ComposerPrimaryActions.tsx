@@ -50,8 +50,6 @@ interface ComposerPrimaryActionsProps {
   pendingAction: PendingActionState | null;
   isRunning: boolean;
   canInterrupt: boolean;
-  /** Stop was sent and the run has not ended yet. */
-  isStopping?: boolean;
   runId?: string | null;
   followUpBehavior?: "queue" | "steer";
   canSteer?: boolean;
@@ -217,7 +215,6 @@ export function CollapsedComposerStopAction({
   canOperateThread,
   canInterrupt,
   runId,
-  isStopping = false,
   hasSendableContent,
   isEditingQueuedMessage,
   onInterrupt,
@@ -228,7 +225,6 @@ export function CollapsedComposerStopAction({
   canOperateThread: boolean;
   canInterrupt: boolean;
   runId: string | null;
-  isStopping?: boolean;
   hasSendableContent: boolean;
   isEditingQueuedMessage: boolean;
   onInterrupt: () => void;
@@ -241,7 +237,6 @@ export function CollapsedComposerStopAction({
     onInterrupt,
     stopRef,
   });
-  const shownStopPhase = isStopping ? "pending" : stopPhase;
   const guardLandedClick: MouseEventHandler = (event) => {
     if (stopPhase === "landed") event.stopPropagation();
   };
@@ -263,7 +258,7 @@ export function CollapsedComposerStopAction({
       className="flex shrink-0"
     >
       <StopGenerationButton
-        stopPhase={shownStopPhase}
+        stopPhase={stopPhase}
         canOperateThread={canOperateThread}
         insidePendingAction={false}
         stopShortcutLabel={stopShortcutLabel}
@@ -281,7 +276,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   pendingAction,
   isRunning,
   canInterrupt,
-  isStopping = false,
   runId = null,
   followUpBehavior = "steer",
   canSteer = true,
@@ -317,7 +311,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     onInterrupt,
     stopRef,
   });
-  const shownStopPhase = isStopping ? "pending" : stopPhase;
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
     : undefined;
@@ -367,7 +360,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const renderStopGenerationButton = (insidePendingAction: boolean) => (
     <StopGenerationButton
       key="interrupt"
-      stopPhase={shownStopPhase}
+      stopPhase={stopPhase}
       canOperateThread={canOperateThread}
       insidePendingAction={insidePendingAction}
       stopShortcutLabel={stopShortcutLabel}

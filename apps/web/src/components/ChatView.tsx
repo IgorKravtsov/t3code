@@ -135,7 +135,6 @@ import {
   pendingProviderStartup,
   deriveThreadPendingBackgroundTasks,
   deriveThreadStructureRuntime,
-  threadRuntimeStopRequested,
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
@@ -2227,26 +2226,16 @@ export default function ChatView(props: ChatViewProps) {
     useComposerFocus(composerRef);
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
-  // Shown from the click until the server records the Stop; the recorded
-  // interrupt request then holds it until the run ends.
-  const [sendingStopKey, setSendingStopKey] = useState<string | null>(null);
-  const isStoppingRunningThread =
-    canInterruptRunningThread &&
-    (sendingStopKey === `${environmentId}:${activeThreadId}` ||
-      threadRuntimeStopRequested(activeRuntime, serverProjection?.turnItems));
   const onInterrupt = async () => {
     if (
       !activeThread ||
       !readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
     )
       return;
-    const requestKey = `${environmentId}:${activeThread.id}`;
-    setSendingStopKey(requestKey);
     const result = await interruptThreadTurn({
       environmentId,
       input: { threadId: activeThread.id },
     });
-    setSendingStopKey((current) => (current === requestKey ? null : current));
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setThreadError(
@@ -3439,12 +3428,7 @@ export default function ChatView(props: ChatViewProps) {
         ) {
           return false;
         }
-        if (
-          !event.repeat &&
-          !isStoppingRunningThread &&
-          composerRef.current?.requestStop() !== true
-        )
-          void onInterruptStable();
+        if (!event.repeat && composerRef.current?.requestStop() !== true) void onInterruptStable();
       },
     },
     fallback: (command) => {
@@ -4536,7 +4520,6 @@ export default function ChatView(props: ChatViewProps) {
                                 phase={phase}
                                 canSteer={canSteer}
                                 canInterrupt={canInterruptRunningThread}
-                                isStopping={isStoppingRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||
                                   (setupQueueSendThreadKey !== null &&
