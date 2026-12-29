@@ -11,6 +11,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { Fragment, memo, useEffect, useEffectEvent, useState } from "react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../composerDraftStore";
+import { useEnvironmentSettings } from "../hooks/useSettings";
 import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
 import {
   rememberWorktreeRepositories,
@@ -58,6 +59,10 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
   offersBaseBranch: boolean;
 }) {
   const baseBranch = useWorktreeBaseBranch(props.project);
+  const ownBaseBranches = useEnvironmentSettings(
+    props.project.environmentId,
+    (settings) => settings.repositoryBaseBranches,
+  );
   const composerFloatingLayerProps = useComposerMenuProps();
   const { choices, refresh } = useWorktreeRepositoryChoices(props.project);
   const drafted = useComposerDraftStore(
@@ -156,6 +161,11 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
                   <MenuItemLabel dir={textDirection(choice.name)}>{choice.name}</MenuItemLabel>
                   {choice.relativePath !== undefined && choice.relativePath !== choice.name ? (
                     <MenuItemDetail>{choice.relativePath}</MenuItemDetail>
+                  ) : null}
+                  {ownBaseBranches[choice.repositoryPath] !== undefined ? (
+                    <MenuItemDetail dir="ltr">
+                      {ownBaseBranches[choice.repositoryPath]}
+                    </MenuItemDetail>
                   ) : null}
                 </span>
               </MenuCheckboxItem>

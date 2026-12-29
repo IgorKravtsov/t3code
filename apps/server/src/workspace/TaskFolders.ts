@@ -879,8 +879,8 @@ const make = Effect.gen(function* () {
 
   /**
    * Where a repository's branch starts, the first of these it has: the branch chosen for the
-   * thread, the base branch set on the repository's own project, the one set for the thread's
-   * project, its default branch. The remote commit of it when starting from origin.
+   * thread, the base branch set for the repository, the one set on its own project, the one set
+   * for the thread's project, its default branch. The remote commit of it when starting from origin.
    */
   const repositoryStart = Effect.fn("TaskFolders.repositoryStart")(function* (
     cwd: string,
@@ -934,15 +934,18 @@ const make = Effect.gen(function* () {
       if (start) return start;
     }
     const project = yield* projects.findActiveByWorkspaceRoot(cwd);
-    const own = Option.isNone(project)
-      ? undefined
-      : normalizeBaseBranch(
-          current.projectSettingsOverrides[project.value.projectId]?.defaultWorktreeBaseBranch,
-        );
-    if (own !== undefined) {
+    const ownBaseBranches = [
+      current.repositoryBaseBranches[cwd],
+      Option.isNone(project)
+        ? undefined
+        : current.projectSettingsOverrides[project.value.projectId]?.defaultWorktreeBaseBranch,
+    ];
+    for (const value of ownBaseBranches) {
+      const own = normalizeBaseBranch(value);
+      if (own === undefined) continue;
       const start = yield* startAt(baseBranchName(own), /^(?:refs\/remotes\/)?origin\//.test(own));
       if (start) return start;
-      yield* Effect.logWarning("A repository does not have the base branch its project sets", {
+      yield* Effect.logWarning("A repository does not have the base branch set for it", {
         repository: cwd,
         baseBranch: own,
       });

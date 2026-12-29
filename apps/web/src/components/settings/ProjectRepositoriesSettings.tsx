@@ -9,7 +9,7 @@ import {
   getBrowseParentPath,
   suggestedTrackedFolders,
 } from "@t3tools/client-runtime/state/projects";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts/project";
 import type { WorkspaceFolderState } from "@t3tools/contracts/workspaceFolders";
@@ -19,6 +19,7 @@ import { useId, useState } from "react";
 
 import { checkProjectAccess, reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironments } from "../../state/environments";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../../state/filesystem";
 import { projectEnvironment } from "../../state/projects";
@@ -42,7 +43,8 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
+import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 
 const NO_TRACKED_FOLDERS: ReadonlyArray<ProjectTrackedFolder> = [];
 const BROWSE_SUGGESTION_LIMIT = 100;
@@ -77,6 +79,14 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   const environment = environments.find((entry) => entry.environmentId === environmentId);
   const isConnected = environment?.connection.phase === "connected";
   const canEdit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const offersBaseBranch =
+    environment?.serverConfig?.environment.capabilities.repositoryBaseBranches === true;
+  const baseBranches = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.repositoryBaseBranches,
+  );
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const access = useFilesystemReadAccess(environmentId);
   const tracked = member.trackedFolders ?? NO_TRACKED_FOLDERS;
   // Read from disk: the project's own copy of the list can be a moment behind a clone.
@@ -158,6 +168,14 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
           </Button>
         }
       />
+      {offersBaseBranch && folders.some((folder) => folder.state === "git") ? (
+        <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
+          <T>
+            The branch next to a repository is where its new worktrees start, unless you choose
+            another one for the thread.
+          </T>
+        </p>
+      ) : null}
       {folders.length === 0 ? (
         <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
           <T>
@@ -187,19 +205,46 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
                 {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}
               </code>
             }
+            resetAction={
+              offersBaseBranch && canWriteSettings && baseBranches[folder.path] !== undefined ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset the base branch of ${{ name: folder.name }}`}
+                  onClick={() =>
+                    updateSettings({ repositoryBaseBranches: { [folder.path]: null } })
+                  }
+                />
+              ) : null
+            }
             control={
-              // A repository inside the project folder is there for as long as it is on disk.
-              folder.discovered === true ? null : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={disabled}
-                  aria-label={gt`Remove ${{ name: folder.name }} from the project`}
-                  onClick={() => void save({ untrack: folder.path }, gt`Failed to remove folder`)}
-                >
-                  <T>Remove</T>
-                </Button>
-              )
+              <>
+                {offersBaseBranch && folder.state === "git" ? (
+                  <div className="w-full sm:w-44">
+                    <WorktreeBaseBranchPicker
+                      aria-label={gt`Base branch of ${{ name: folder.name }}`}
+                      environmentId={environmentId}
+                      cwd={folder.path}
+                      value={baseBranches[folder.path] ?? ""}
+                      placeholder={gt`Repository default`}
+                      disabled={!canWriteSettings || !isConnected}
+                      onValueChange={(branch) =>
+                        updateSettings({ repositoryBaseBranches: { [folder.path]: branch } })
+                      }
+                    />
+                  </div>
+                ) : null}
+                {/* A repository inside the project folder is there as long as it is on disk. */}
+                {folder.discovered === true ? null : (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={disabled}
+                    aria-label={gt`Remove ${{ name: folder.name }} from the project`}
+                    onClick={() => void save({ untrack: folder.path }, gt`Failed to remove folder`)}
+                  >
+                    <T>Remove</T>
+                  </Button>
+                )}
+              </>
             }
           />
         ))

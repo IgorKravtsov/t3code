@@ -1046,8 +1046,23 @@ it.live("starts each repository from its own project's base branch unless one wa
       assert.deepEqual(yield* started("picked", "main"), ["initial", "web main"]);
 
       // One the repository does not have falls back to its default branch.
-      yield* setProjectSettings({ [apiProject]: { defaultWorktreeBaseBranch: "origin/gone" } });
+      yield* setProjectSettings({
+        [projectId]: {},
+        [apiProject]: { defaultWorktreeBaseBranch: "origin/gone" },
+      });
       assert.deepEqual(yield* started("missing", "main"), ["initial", "web main"]);
+
+      // One set for the repository itself comes before its project's, and needs no project.
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* setProjectSettings({ [apiProject]: { defaultWorktreeBaseBranch: "origin/staging" } });
+      yield* settings.updateSettings({
+        repositoryBaseBranches: { [api]: "release", [web]: "release" },
+      });
+      assert.deepEqual(yield* started("own", "main"), ["release work", "release work"]);
+      yield* settings.updateSettings({
+        repositoryBaseBranches: { [api]: "gone", [web]: null },
+      });
+      assert.deepEqual(yield* started("own-missing", "main"), ["staging work", "web main"]);
     }),
   ),
 );

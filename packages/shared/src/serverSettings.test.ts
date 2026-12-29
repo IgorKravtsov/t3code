@@ -480,6 +480,18 @@ describe("serverSettings helpers", () => {
     expect(Object.keys(removed.secretProviders)).toEqual([work]);
   });
 
+  it("sets and removes one repository's base branch without touching the others", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      repositoryBaseBranches: { "/shop/api": "origin/staging", "/shop/web": "main" },
+    };
+    expect(
+      applyServerSettingsPatch(current, {
+        repositoryBaseBranches: { "/shop/api": null, "/shop/docs": "release" },
+      }).repositoryBaseBranches,
+    ).toEqual({ "/shop/web": "main", "/shop/docs": "release" });
+  });
+
   it("applies a text generator update only while the generator exists", () => {
     const id = ProviderInstanceId.make("openrouter");
     const generator = {

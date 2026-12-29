@@ -1563,6 +1563,10 @@ export const ServerSettings = Schema.Struct({
 
   /** Base ref for automatic new-worktree selection. Empty uses the repository default. */
   defaultWorktreeBaseBranch: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Base ref per repository, keyed by its path here, in the projects that contain it. */
+  repositoryBaseBranches: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   /** Relative to the project root or absolute. Empty uses `<T3 home>/worktrees`. */
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Labs beta: prepare new worktrees while typing or, on macOS, clone them from a cached checkout. */
@@ -2562,6 +2566,10 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageModelPriceOverride)),
   ),
 
+  /** Each entry sets one repository's base ref; `null` removes it. */
+  repositoryBaseBranches: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
+  ),
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),

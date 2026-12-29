@@ -35,7 +35,7 @@ T3 Code automatically discovers every Git repository inside the project folder�
 - Choose repositories from the repositories control next to the workspace picker before sending (all repos are selected by default when there are 8 or fewer; none when more; repos with no commits are excluded).
 - Add more repositories to a running thread from **Other repositories…** (web/desktop) or the mobile Git sheet.
 - Each repository branches from the base branch you choose for the thread, if it has that branch. When you leave the base at the project's default, each repository uses its own.
-- To give a repository its own base branch (e.g. `origin/staging`), add the repository as a project too and set **Settings → Threads → Default worktree base branch** for that project. Without one, a repository uses the base branch configured for the thread's project if it has it, otherwise its own default branch.
+- To give a repository its own base branch (e.g. `origin/staging`), choose it next to the repository in **Settings → Projects → Repositories** (web/desktop). It is saved per machine and applies in every project that contains the repository; the repositories control shows it. If the repository is a project of its own, that project's **Default worktree base branch** is used when none is set here. Without either, a repository uses the base branch configured for the thread's project if it has it, otherwise its own default branch.
 - In a plain project folder, files outside repositories are linked (shared) rather than copied—editing them affects all threads.
 
 ### Custom worktree layout

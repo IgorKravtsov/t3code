@@ -137,6 +137,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),
   /** Project worktree paths, relative locations and a default base branch. */
   projectWorktreeDefaults: Schema.optionalKey(Schema.Boolean),
+  /** Keeps `repositoryBaseBranches`; hide the picker where it is absent. */
+  repositoryBaseBranches: Schema.optionalKey(Schema.Boolean),
   /** Sent by servers that honor the fastWorktreeCheckout setting. */
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   createWorktreeAhead: Schema.optionalKey(Schema.Boolean),
