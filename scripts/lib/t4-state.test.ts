@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercise real SQLite WAL and filesystem copies against isolated temporary state.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real SQLite WAL and filesystem copies against isolated temporary state.
 import * as NodeSqlite from "node:sqlite";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";

@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { useGT } from "gt-react-native";
-import {
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@t3tools/contracts/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { serverEnvironment } from "../../state/server";

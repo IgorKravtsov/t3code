@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Local signing drives the macOS security and codesign tools directly.
+// oxlint-disable effecttsgo/node-builtin-import -- Local signing drives the macOS security and codesign tools directly.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -17,11 +17,9 @@ function run(command: string, args: ReadonlyArray<string>, input?: string): stri
 }
 
 /**
- * The Electron binary ships linker-signed as "Electron", so macOS refuses notifications the
- * renamed app posts as its own bundle id. Ad-hoc signing would fix the identifier but tie the
- * app's identity to each build's hash, re-prompting Keychain and notification access on every
- * update. A self-signed certificate kept in its own keychain gives every build the same identity
- * without touching the login keychain.
+ * macOS refuses notifications from the renamed app while it is signed as "Electron", and ad-hoc
+ * signing re-prompts for Keychain and notification access on every update. A self-signed
+ * certificate in its own keychain gives every build one identity.
  */
 async function ensureSigningKeychain(directory: string) {
   const keychain = NodePath.join(directory, "t4-signing.keychain-db");

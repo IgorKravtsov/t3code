@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Test real SQLite transactions and event ordering on private databases.
+// oxlint-disable effecttsgo/node-builtin-import -- Test real SQLite transactions and event ordering on private databases.
 import * as NodeSqlite from "node:sqlite";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

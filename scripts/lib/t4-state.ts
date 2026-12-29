@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - SQLite backup requires native file handles while reading live databases without opening them writable.
+// oxlint-disable effecttsgo/node-builtin-import -- SQLite backup requires native file handles while reading live databases without opening them writable.
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as NodeSqlite from "node:sqlite";

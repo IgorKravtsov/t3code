@@ -1,4 +1,5 @@
-import type { T4UpstreamBridge, T4UpstreamState } from "@t3tools/contracts";
+// oxlint-disable t3code/no-untranslated-copy -- shown only in local T4 builds, to the person who maintains the fork.
+import type { T4UpstreamBridge, T4UpstreamState } from "@t3tools/contracts/t4Upstream";
 import { useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
@@ -37,6 +38,7 @@ export function T4UpstreamPill() {
 
 function T4UpstreamControl({ bridge }: { readonly bridge: T4UpstreamBridge }) {
   const [state, setState] = useState<T4UpstreamState | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the desktop updater over its bridge while mounted.
   useEffect(() => {
     let active = true;
     void bridge.getState().then((initial) => active && setState(initial));
@@ -70,7 +72,7 @@ function T4UpstreamControl({ bridge }: { readonly bridge: T4UpstreamBridge }) {
               type="button"
               aria-label={title}
               className={cn(
-                "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2",
+                "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset",
                 attention
                   ? "bg-sidebar-control-surface text-sidebar-foreground"
                   : "text-(--sidebar-icon-color) hover:text-sidebar-foreground",

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Isolated Electron helpers exchange protected values through pipes rather than plaintext files.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated Electron helpers exchange protected values through pipes rather than plaintext files.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";

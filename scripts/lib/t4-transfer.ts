@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - Offline sync snapshots databases and atomically replaces only the stopped T4 data directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Offline sync snapshots databases and atomically replaces only the stopped T4 data directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";

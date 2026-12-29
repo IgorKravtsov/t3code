@@ -1,9 +1,9 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Fork-only Electron main helper; it shells out to git and a detached build outside any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- Fork-only Electron main helper; it shells out to git and a detached build outside any Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type { T4UpstreamState } from "@t3tools/contracts";
+import type { T4UpstreamState } from "@t3tools/contracts/t4Upstream";
 import { app, BrowserWindow, ipcMain } from "electron";
 
 import {

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Offline database merging operates on private SQLite snapshots, never the live T3 database.
 import * as NodeSqlite from "node:sqlite";
 
 type Row = Record<string, NodeSqlite.SQLOutputValue>;

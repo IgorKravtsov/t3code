@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Local build orchestration uses native file copies and synchronous pipes to keep keyring plaintext off disk.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Local build orchestration uses native file copies and synchronous pipes to keep keyring plaintext off disk.
 import * as NodeURL from "node:url";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";

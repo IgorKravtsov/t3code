@@ -4,16 +4,17 @@ import {
   MessageId,
   ProviderThreadId,
   ProviderSessionId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   WORKSPACE_MISSING_ERROR_CODE,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import {
   usageLimitBlockedRun,
@@ -21,6 +22,7 @@ import {
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { describe, expect, it } from "vite-plus/test";
 
+import { stopRequestedRunIds } from "./threadWorkflows.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import {
   canResumeThread,
@@ -314,15 +316,30 @@ describe("thread execution presentation", () => {
       message: "Interrupt requested",
     };
     const running = { ...v2Projection, runs: [runningRun], updatedAt: now };
-    expect(threadRuntimeStopRequested(deriveThreadRuntime(running), [])).toBe(false);
-    expect(threadRuntimeStopRequested(deriveThreadRuntime(running), [stopRequest])).toBe(true);
+    expect(
+      threadRuntimeStopRequested(
+        deriveThreadRuntime(running),
+        stopRequestedRunIds({ turnItems: [] }),
+      ),
+    ).toBe(false);
+    expect(
+      threadRuntimeStopRequested(
+        deriveThreadRuntime(running),
+        stopRequestedRunIds({ turnItems: [stopRequest] }),
+      ),
+    ).toBe(true);
 
     const interrupted = {
       ...v2Projection,
       runs: [{ ...runningRun, status: "interrupted" as const, completedAt: now }],
       updatedAt: now,
     };
-    expect(threadRuntimeStopRequested(deriveThreadRuntime(interrupted), [stopRequest])).toBe(false);
+    expect(
+      threadRuntimeStopRequested(
+        deriveThreadRuntime(interrupted),
+        stopRequestedRunIds({ turnItems: [stopRequest] }),
+      ),
+    ).toBe(false);
   });
 
   it("marks an open run whose provider turn already ended", () => {

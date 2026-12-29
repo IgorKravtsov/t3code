@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Signs a throwaway bundle with the real macOS tools.
+// oxlint-disable effecttsgo/node-builtin-import -- Signs a throwaway bundle with the real macOS tools.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

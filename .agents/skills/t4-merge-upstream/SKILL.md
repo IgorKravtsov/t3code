@@ -77,7 +77,8 @@ unset ELECTRON_RUN_AS_NODE T3_BOOT_SERVICE_UNIT T3_SERVICE_LAUNCHER_CONTEXT \
 `vp` may not be on `PATH`; use `node_modules/.bin/vp` from the repo root. If the merge changed
 dependencies (`git diff --name-only HEAD -- pnpm-lock.yaml`), install first with `vp i`.
 
-- Typecheck each package you touched: `cd <package> && ../../node_modules/.bin/vp run typecheck`.
+- Check formatting, lint and types in one pass: `node_modules/.bin/vp run check <paths>` from the root
+  (without paths it checks the whole workspace, about a minute and 12 GB of RAM).
 - Run the tests of the conflicted files and the T4 tests next to them:
   `../../node_modules/.bin/vp test run <files>`. Also expect breakage the conflict markers did
   not show: a T4 test calling an API upstream changed, or a T4 hook upstream's new logic now

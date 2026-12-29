@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercise the build-only asset exporter in an isolated directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the build-only asset exporter in an isolated directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -7,6 +7,7 @@ import * as NodeURL from "node:url";
 import sharp from "sharp";
 import { expect, it } from "@effect/vitest";
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- renders every icon size with the real image tools, which has no milestone to await.
 it("renders T4 icons and labels while preserving migration identities and protocol storage keys", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t4-brand-test-"));
   const repository = NodeURL.fileURLToPath(new URL("../..", import.meta.url));

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off - Fork-only startup step; plain JSON files are merged before any Effect service reads them.
+// oxlint-disable effecttsgo/node-builtin-import -- Fork-only startup step; plain JSON files are merged before any Effect service reads them.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

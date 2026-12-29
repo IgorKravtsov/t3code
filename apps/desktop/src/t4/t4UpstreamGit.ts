@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Fork-only git plumbing for the T4 upstream updater.
+// oxlint-disable effecttsgo/node-builtin-import -- Fork-only git plumbing for the T4 upstream updater.
 import * as NodeChildProcess from "node:child_process";
 
 /** Written by scripts/build-t4-local.ts next to T4's userdata; absent in every other build. */
