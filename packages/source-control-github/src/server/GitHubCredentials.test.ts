@@ -52,12 +52,7 @@ function harness(
       if (input.args[0] === "config") {
         return {
           exitCode: ChildProcessSpawner.ExitCode(0),
-          stdout:
-            input.cwd === "/checkouts/work"
-              ? "work\n"
-              : activeLogin === null
-                ? ""
-                : `${activeLogin}\n`,
+          stdout: activeLogin === null ? "" : `${activeLogin}\n`,
           stderr: "",
           stdoutTruncated: false,
           stderrTruncated: false,
@@ -102,14 +97,11 @@ function harness(
       }
       return {
         exitCode: ChildProcessSpawner.ExitCode(0),
-        // The active login's token is the one gh hands over when no login is named. A
-        // per-directory wrapper around gh answers with another account in the work checkout.
+        // The active login's token is the one gh hands over when no login is named.
         stdout:
-          input.cwd === "/checkouts/work"
-            ? "work-token\n"
-            : !input.args.includes("--user") || user === activeLogin
-              ? "active-token\n"
-              : `token-for-${user}\n`,
+          !input.args.includes("--user") || user === activeLogin
+            ? "active-token\n"
+            : `token-for-${user}\n`,
         stderr: "",
         stdoutTruncated: false,
         stderrTruncated: false,
@@ -157,20 +149,6 @@ describe("GitHubCredentials", () => {
     vi.unstubAllEnvs();
   });
 
-  it.effect("asks gh in the checkout and keeps each checkout's token apart", () => {
-    const { layer, calls } = harness();
-    return Effect.gen(function* () {
-      const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const inWork = credentials
-        .get("github.com")
-        .pipe(Effect.provideService(GitHubCredentials.CredentialDirectory, "/checkouts/work"));
-      expect(Redacted.value((yield* inWork).token)).toBe("work-token");
-      expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
-      expect(Redacted.value((yield* inWork).token)).toBe("work-token");
-      expect((yield* inWork).account).toBe("work");
-      expect(calls.filter(([command]) => command === "auth")).toHaveLength(2);
-    }).pipe(Effect.provide(layer));
-  });
   it.effect("lets an environment token win over a pinned account, as gh does", () => {
     vi.stubEnv("GH_TOKEN", "from-env");
     const { layer, calls } = harness({ "github.com": { account: "work" } });
@@ -288,11 +266,6 @@ describe("GitHubCredentials", () => {
       expect(Redacted.value(credential.token)).toBe("active-token");
       expect(credential.account).toBe("personal");
       expect(credential.ruled).toBeUndefined();
-      const inWork = yield* credentials
-        .get("github.com", "acme/web")
-        .pipe(Effect.provideService(GitHubCredentials.CredentialDirectory, "/checkouts/work"));
-      expect(Redacted.value(inWork.token)).toBe("work-token");
-      expect(inWork.account).toBe("work");
     }).pipe(Effect.provide(layer));
   });
 

@@ -203,8 +203,6 @@ export interface ThreadComposerProps {
   /** Sending declines a pending approval and redirects the agent, so `/side` is plain text. */
   readonly redirectsApproval: boolean;
   readonly canStopThread: boolean;
-  /** Stop reached the run and the server is ending it. */
-  readonly isStoppingThread: boolean;
   readonly environmentId: EnvironmentId;
   readonly projectCwd: string | null;
   readonly sendBlockedReason?: string | null;
@@ -1368,12 +1366,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 {showStopAction && !dictationOwnsSend ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={
-                      props.isStoppingThread ? gt`Stopping agent` : gt`Stop agent`
-                    }
+                    accessibilityLabel={gt`Stop agent`}
                     icon="stop.fill"
                     variant="danger"
-                    disabled={!props.canOperateThread || props.isStoppingThread}
+                    disabled={!props.canOperateThread}
                     onPress={props.onStopThread}
                   />
                 ) : showResumeAction && !dictationOwnsSend ? (

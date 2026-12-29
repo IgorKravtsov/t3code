@@ -210,7 +210,6 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   } | null;
   isRunning: boolean;
   canInterrupt: boolean;
-  isStopping: boolean;
   runId: string | null;
   followUpBehavior: "queue" | "steer";
   canSteer: boolean;
@@ -243,7 +242,6 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         pendingAction={props.pendingAction}
         isRunning={props.isRunning}
         canInterrupt={props.canInterrupt}
-        isStopping={props.isStopping}
         runId={props.runId}
         followUpBehavior={props.followUpBehavior}
         canSteer={props.canSteer}

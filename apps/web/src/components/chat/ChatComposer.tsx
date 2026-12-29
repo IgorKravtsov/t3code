@@ -550,8 +550,6 @@ export interface ChatComposerProps {
 
   phase: SessionPhase;
   canInterrupt: boolean;
-  /** Stop was sent and the run has not ended yet. */
-  isStopping: boolean;
   isSendBusy: boolean;
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
@@ -783,7 +781,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectSelectionRequired,
     phase,
     canInterrupt,
-    isStopping,
     isSendBusy,
     canResume,
     isRevertingCheckpoint = false,
@@ -5279,7 +5276,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   canInterrupt={canInterrupt}
                   stopShortcutLabel={stopShortcutLabel}
                   runId={activeThread?.runtime?.activeRunId ?? null}
-                  isStopping={isStopping}
                   hasSendableContent={hasMessageToSend}
                   isEditingQueuedMessage={isEditingQueuedMessage}
                   onInterrupt={handleInterruptPrimaryActionStable}
@@ -5611,7 +5607,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     pendingAction={pendingPrimaryAction}
                     isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
                     canInterrupt={canInterrupt}
-                    isStopping={isStopping}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}
                     canSteer={canSteer}

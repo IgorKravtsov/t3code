@@ -198,16 +198,6 @@ export class GitHubCredentials extends Context.Service<
   }
 >()("@t3tools/source-control-github/server/GitHubCredentials") {}
 
-/**
- * The checkout a credential is asked for. `gh` runs there, so a wrapper that picks an account per
- * directory (a separate `GH_CONFIG_DIR` for work and personal checkouts) hands over the right
- * token. Null asks from the server's own working directory.
- */
-export const CredentialDirectory = Context.Reference<string | null>(
-  "t3/sourceControl/GitHubCredentials/CredentialDirectory",
-  { defaultValue: () => null },
-);
-
 const HOSTNAME =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;
 
@@ -253,7 +243,7 @@ export const make = Effect.gen(function* () {
       Effect.orDie,
     );
 
-  const fromGh = (host: string, account: string | undefined, directory: string | undefined) =>
+  const fromGh = (host: string, account: string | undefined) =>
     process
       .run({
         operation: "GitHubCredentials.get",
@@ -265,7 +255,7 @@ export const make = Effect.gen(function* () {
           host,
           ...(account === undefined ? [] : ["--user", account]),
         ],
-        cwd: directory ?? workingDirectory,
+        cwd: workingDirectory,
         // Never let gh print the token into a debug log. gh answers any host but github.com with
         // the enterprise variables, which would undo the GH_HOST restriction above.
         env: {
@@ -305,13 +295,13 @@ export const make = Effect.gen(function* () {
       );
 
   /** The login gh uses for `host` when none is asked for, read from its config without a request. */
-  const activeAccount = (host: string, directory: string | undefined) =>
+  const activeAccount = (host: string) =>
     process
       .run({
         operation: "GitHubCredentials.activeAccount",
         command: "gh",
         args: ["config", "get", "user", "--host", host],
-        cwd: directory ?? workingDirectory,
+        cwd: workingDirectory,
         env: { GH_DEBUG: "", GH_PROMPT_DISABLED: "1" },
         timeoutMs: 3_000,
         concurrency: GH_PROCESS_CONCURRENCY,
@@ -323,14 +313,11 @@ export const make = Effect.gen(function* () {
 
   // A named lookup can stall on a locked keyring. Let gh check its config first and
   // drop the account label if the active login changes during the lookup.
-  const fromActive = Effect.fn("GitHubCredentials.fromActive")(function* (
-    host: string,
-    directory: string | undefined,
-  ) {
-    const login = yield* activeAccount(host, directory);
-    const token = yield* fromGh(host, undefined, directory);
+  const fromActive = Effect.fn("GitHubCredentials.fromActive")(function* (host: string) {
+    const login = yield* activeAccount(host);
+    const token = yield* fromGh(host, undefined);
     const account =
-      LOGIN.test(login) && login !== token && (yield* activeAccount(host, directory)) === login
+      LOGIN.test(login) && login !== token && (yield* activeAccount(host)) === login
         ? login
         : undefined;
     return { token, account };
@@ -361,27 +348,26 @@ export const make = Effect.gen(function* () {
       Effect.map((token) => token.trim() || null),
     );
 
-  const cacheKey = (host: string, accounts: ReadonlyArray<string>, directory: string | null) =>
-    [host, directory ?? "", ...accounts].join("\u0000");
+  const cacheKey = (host: string, accounts: ReadonlyArray<string>) =>
+    [host, ...accounts].join("\u0000");
 
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
-    const [host = key, asked, ...accounts] = key.split("\u0000");
-    const directory = asked || undefined;
+    const [host = key, ...accounts] = key.split("\u0000");
     const fromEnv = environmentToken(host, environment);
     let selected: { readonly token: string; readonly account: string | undefined } | null =
       fromEnv === null ? null : { token: fromEnv, account: undefined };
     for (const choice of accounts) {
       if (selected !== null) break;
-      selected = yield* fromGh(host, choice, directory).pipe(
+      selected = yield* fromGh(host, choice).pipe(
         Effect.map((token) => ({ token, account: choice as string | undefined })),
         Effect.catchTags({
           GitHubNotSignedInError: () => Effect.succeed(null),
           // Older versions of gh can read the active login but cannot select one with --user.
-          GitHubCliOutdatedError: () => fromActive(host, directory),
+          GitHubCliOutdatedError: () => fromActive(host),
         }),
       );
     }
-    const { token, account } = selected ?? (yield* fromActive(host, directory));
+    const { token, account } = selected ?? (yield* fromActive(host));
     return {
       host,
       token: Redacted.make(token),
@@ -392,8 +378,7 @@ export const make = Effect.gen(function* () {
   });
 
   const cache = yield* Cache.makeWith(lookup, {
-    // One entry per host, account and checkout asked from.
-    capacity: 128,
+    capacity: 32,
     // A timeout is remembered like a missing login: a gh that hangs once (e.g. on a stuck
     // keyring) hangs for the next reader too, and each retry holds a gh slot for the full timeout.
     timeToLive: (exit) =>
@@ -430,7 +415,7 @@ export const make = Effect.gen(function* () {
       const choice = yield* hostChoice(host);
       const credential = yield* Cache.get(
         cache,
-        cacheKey(host, hostAccountsFor(choice, repository), yield* CredentialDirectory),
+        cacheKey(host, hostAccountsFor(choice, repository)),
       );
       const { account: _hostAccount, ...rules } = choice ?? {};
       return credential.source === "gh" &&

@@ -33,7 +33,6 @@ import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
-import { EnvironmentNameSetting } from "./EnvironmentNameSetting";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
@@ -257,11 +256,6 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 }
               />
             </SettingsSection>
-            <EnvironmentNameSetting
-              environmentId={environmentId}
-              config={config}
-              allowed={allowed}
-            />
             <EnvironmentRoutesSection
               environmentId={environmentId}
               connected={connected}

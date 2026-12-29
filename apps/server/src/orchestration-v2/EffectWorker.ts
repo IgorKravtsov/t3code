@@ -62,17 +62,12 @@ const isOrchestrationEffectExecutionError = Schema.is(OrchestrationEffectExecuti
  * "is not active" would drop the outbox item without ever starting the
  * replacement turn.
  */
-export function isNonRetryableProviderTurnControlFailure(
-  effectType: string,
-  errorText: string,
-): boolean {
+function isNonRetryableProviderTurnControlFailure(effectType: string, errorText: string): boolean {
   if (effectType !== "provider-turn.interrupt") {
     return false;
   }
   return (
     /is not active/i.test(errorText) ||
-    /is not the active turn/i.test(errorText) ||
-    /has no live query/i.test(errorText) ||
     /hard teardown is already in progress/i.test(errorText) ||
     /treating as already interrupted/i.test(errorText) ||
     /treating as already stopped/i.test(errorText)

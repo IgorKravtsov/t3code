@@ -224,21 +224,4 @@ describe("uiStateStore persistence", () => {
       ...state,
     });
   });
-
-  it("restores the sidebar project and environment scope across reloads", () => {
-    const keys = ["github.com/pingdotgg/t3code", "github.com/pingdotgg/uploadthing"];
-    persistState(
-      makeUiState({
-        sidebarProjectScopeKeys: keys,
-        sidebarExcludedEnvironmentIds: [EnvironmentId.make("env-remote")],
-      }),
-    );
-
-    const persisted = parsePersistedState(
-      JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
-    );
-
-    expect(persisted.sidebarProjectScopeKeys).toEqual(keys);
-    expect(persisted.sidebarExcludedEnvironmentIds).toEqual([EnvironmentId.make("env-remote")]);
-  });
 });

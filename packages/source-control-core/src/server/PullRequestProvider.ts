@@ -442,7 +442,6 @@ export interface PullRequestProviderApi {
    * one batched read. Absent means one account for the whole host.
    */
   readonly credentialScope?: (input: {
-    readonly cwd: string;
     readonly host: string;
     readonly repository: string;
   }) => Effect.Effect<string>;

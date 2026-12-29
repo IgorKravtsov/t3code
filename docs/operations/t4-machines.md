@@ -91,21 +91,21 @@ Unit and plist: `~/.config/systemd/user/t4code.service`,
 
 omarchy picks the GitHub account per directory with `gh-dir-auth`
 (`~/usr/projects/gh-cli-wrapper/gh`, linked as `~/.local/bin/gh`; rules in
-`~/.config/gh-dir-auth/config`, longest prefix wins). T4 relies on it in two places:
+`~/.config/gh-dir-auth/config`, longest prefix wins). It covers `gh` run in a terminal or by an
+agent. T4's own GitHub reads do not use it: like stock T3, the server asks `gh auth token` from
+its working directory. Log every account in to the main `gh` config and pick the login per owner
+or repository in **Settings → Source control & issues → GitHub**. T3 passes most agents the chosen
+login as `GH_TOKEN`, which the wrapper leaves alone.
 
-- The fork asks `gh auth token` **in the project's checkout** and pins that token for every pull
-  request call (`apps/server/src/pullRequest/GitHubPullRequestApi.ts`, `CredentialDirectory` in
-  `apps/server/src/sourceControl/GitHubCredentials.ts`). Stock T3 asks from the server's working
-  directory, so it always got the default account.
-- The wrapper must come before mise's `gh` shim on the service `PATH`. `t4code.service` takes
-  `~/.local/bin` first; `t3code.service` has the same fix in
-  `~/.config/systemd/user/t3code.service.d/gh-wrapper.conf` (applies on its next restart).
+The wrapper must come before mise's `gh` shim on the service `PATH`. `t4code.service` takes
+`~/.local/bin` first; `t3code.service` has the same fix in
+`~/.config/systemd/user/t3code.service.d/gh-wrapper.conf`.
 
 Threads started in T4 create worktrees in `~/.t4/worktrees/<project>`; the config mirrors every
 `~/.t3/worktrees/<project>` rule for them (backup before that change: `config.bak-t4`). Add both
 paths when adding a project rule.
 
-Check what the server would get, from a thread's worktree:
+Check which account the wrapper picks in a thread's worktree:
 
 ```sh
 cd <worktree>; PATH=$(systemctl --user show t4code.service -p Environment | tr ' ' '\n' | sed -n 's/^PATH=//p') gh api user -q .login
@@ -311,7 +311,7 @@ archive is needed for an installed version: `bash install-service.sh - <old-vers
 
 | Symptom                                                               | Cause and fix                                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pull request "not found" on omarchy                                   | Wrong GitHub account. Check the `gh api user` command above from the thread's worktree, the service `PATH`, and that the worktree path has a `gh-dir-auth` rule.                                                                                               |
+| Pull request "not found" on omarchy                                   | Wrong GitHub account. Pick the login for that owner in **Settings → Source control & issues → GitHub**, and check `gh auth status` from the home directory lists it.                                                                                           |
 | Client says the server needs an update                                | Upstream raised `ORCHESTRATION_PROTOCOL_VERSION`; merge upstream into `t4-code` and run `deploy-all.sh`.                                                                                                                                                       |
 | Server down after reboot (M2 Pro)                                     | Nobody logged in yet; log in at the Mac.                                                                                                                                                                                                                       |
 | `t4-sync` on macOS fails with `Cannot find module 'electron'`         | It ran with `ELECTRON_RUN_AS_NODE=1` from a T3 terminal on a build before `23099bfebe`; rebuild T4 or run `env -u ELECTRON_RUN_AS_NODE t4-sync`.                                                                                                               |

@@ -75,39 +75,6 @@ describe("environment grouping", () => {
     ).not.toBe(changed);
   });
 
-  it("intersects the project scope with the selected environments", () => {
-    const input = {
-      projects: [
-        makeProject({ repositoryIdentity }),
-        makeProject({ id: ProjectId.make("docs"), workspaceRoot: "/tmp/docs" }),
-        makeProject({ environmentId: remoteEnvironmentId, repositoryIdentity }),
-      ],
-      settings: defaultGroupingSettings,
-      primaryEnvironmentId,
-      resolveEnvironmentLabel: () => null,
-    };
-    const groups = buildSidebarProjectSnapshots(input);
-    const keys = [groups.find((group) => group.memberProjectRefs.length === 2)!.projectKey];
-    expect(resolveSidebarProjectScope({ groups, keys: [] }).scopedProjectKeys).toBeNull();
-    expect(resolveSidebarProjectScope({ groups, keys }).scopedProjectKeys).toEqual(
-      new Set(["env-primary:project-1", "env-remote:project-1"]),
-    );
-    const local = buildSidebarProjectSnapshots({
-      ...input,
-      excludedEnvironmentIds: new Set([remoteEnvironmentId]),
-    });
-    expect(
-      local.flatMap((group) => group.memberProjectRefs.map((ref) => ref.projectId)).sort(),
-    ).toEqual(["docs", "project-1"]);
-    const remote = buildSidebarProjectSnapshots({
-      ...input,
-      excludedEnvironmentIds: new Set([primaryEnvironmentId]),
-    });
-    expect(resolveSidebarProjectScope({ groups: remote, keys }).scopedProjectKeys).toEqual(
-      new Set(["env-remote:project-1"]),
-    );
-  });
-
   it("keeps the project when switching hosts through an empty selection", () => {
     const input = {
       projects: [

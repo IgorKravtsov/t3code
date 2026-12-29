@@ -11,17 +11,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
@@ -30,8 +26,6 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { driver as bitbucketDriver } from "@t3tools/source-control-bitbucket/server/driver";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import * as ProcessRunner from "../processRunner.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import {
@@ -1563,280 +1557,6 @@ it.effect("resolves a project's repository identity when its shell has none cach
   }),
 );
 
-it.effect(
-  "keeps an SSH alias linked PR in its project's account with Aurum before or after UI",
-  () =>
-    Effect.gen(function* () {
-      const resolver = yield* RepositoryIdentityResolver.make().pipe(
-        Effect.provideService(ProcessRunner.ProcessRunner, {
-          run: (input) =>
-            Effect.succeed({
-              stdout:
-                input.command === "ssh"
-                  ? "hostname github.com\nuser git\n"
-                  : input.args.includes("rev-parse")
-                    ? "/UI\n"
-                    : "origin\tgit@github-illumify:ToneMeUp/UI.git (fetch)\n",
-              stderr: "",
-              code: ChildProcessSpawner.ExitCode(0),
-              timedOut: false,
-              stdoutTruncated: false,
-              stderrTruncated: false,
-              stdoutInvalidUtf8: false,
-              stderrInvalidUtf8: false,
-            }),
-        }),
-        // The checkout only exists in the mocked git output.
-        Effect.provide(
-          Layer.merge(
-            FileSystem.layerNoop({
-              stat: () =>
-                Effect.succeed({ type: "Directory", mtime: Option.none() } as FileSystem.File.Info),
-              exists: () => Effect.succeed(true),
-            }),
-            Path.layer,
-          ),
-        ),
-      );
-      const identity = yield* resolver.resolve("/UI");
-      const ui = {
-        ...project({ id: "ui", title: "UI", workspaceRoot: "/UI" }),
-        repositoryIdentity: identity,
-      };
-      const aurum = project({
-        id: "aurum",
-        title: "Aurum",
-        workspaceRoot: "/Aurum",
-        repository: "igorkravtsov/aurum",
-      });
-      for (const projects of [
-        [aurum, ui],
-        [ui, aurum],
-      ]) {
-        const calls: string[] = [];
-        const service = yield* makeService({
-          projects,
-          providers: [
-            fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-              getViewer: ({ cwd }) => Effect.succeed(cwd === "/UI" ? "KravIhor" : "IgorKravtsov"),
-              getChangeRequest: ({ cwd, repository, host }) =>
-                Effect.sync(() => {
-                  calls.push(cwd);
-                  assert.strictEqual(repository, "ToneMeUp/UI");
-                  assert.strictEqual(host, "github.com");
-                  assert.strictEqual(cwd, "/UI");
-                  return {
-                    ...hostedChangeRequest("merged UI PR"),
-                    number: 12144,
-                    state: "merged" as const,
-                  };
-                }),
-            }),
-          ],
-        });
-        const detail = yield* service.detail({
-          projectId: "ui" as ProjectId,
-          host: "github.com",
-          repository: "tonemeup/ui",
-          number: 12144,
-        });
-        assert.strictEqual(detail.viewer, "KravIhor");
-        assert.strictEqual(detail.state, "merged");
-        assert.deepStrictEqual(calls, ["/UI"]);
-      }
-    }),
-);
-
-it.effect(
-  "never borrows an unrelated same-host checkout when the selected project is unsupported or missing",
-  () =>
-    Effect.gen(function* () {
-      for (const selected of ["missing", "ui"]) {
-        const cwds: string[] = [];
-        const service = yield* makeService({
-          projects: [
-            project({
-              id: "aurum",
-              title: "Aurum",
-              workspaceRoot: "/Aurum",
-              repository: "igorkravtsov/aurum",
-            }),
-            project({
-              id: "ui",
-              title: "UI",
-              workspaceRoot: "/UI",
-              repository: "tonemeup/ui",
-              provider: "unknown",
-              host: "unresolved-alias",
-            }),
-          ],
-          providers: [
-            fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-              readsPublicHostWithoutCheckout: true,
-              getChangeRequest: ({ cwd }) => {
-                cwds.push(cwd);
-                return Effect.fail(requestFailed);
-              },
-            }),
-          ],
-        });
-        const exit = yield* service
-          .detail({
-            projectId: selected as ProjectId,
-            host: "github.com",
-            repository: "tonemeup/ui",
-            number: 12144,
-          })
-          .pipe(Effect.exit);
-        assert.isTrue(Exit.isFailure(exit));
-        // A public host may be read from the selected project's own directory, never Aurum's.
-        assert.deepEqual(cwds, selected === "ui" ? ["/UI"] : []);
-      }
-    }),
-);
-
-it.effect(
-  "keeps the selected account for a cross-repository PR even when another checkout matches",
-  () =>
-    Effect.gen(function* () {
-      const own = project({
-        id: "ui",
-        title: "UI",
-        workspaceRoot: "/UI",
-        repository: "tonemeup/ui",
-      });
-      const other = project({
-        id: "aurum",
-        title: "Aurum",
-        workspaceRoot: "/Aurum",
-        repository: "igorkravtsov/aurum",
-      });
-      for (const projects of [
-        [other, own],
-        [own, other],
-      ]) {
-        const service = yield* makeService({
-          projects,
-          providers: [
-            fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-              getChangeRequestSummary: ({ cwd, repository }) => {
-                assert.strictEqual(cwd, "/UI");
-                assert.strictEqual(repository, "igorkravtsov/aurum");
-                return Effect.succeed(changeRequest(7, "2026-07-02T00:00:00Z"));
-              },
-            }),
-          ],
-        });
-        yield* service.summary(
-          {
-            projectId: "ui" as ProjectId,
-            host: "github.com",
-            repository: "igorkravtsov/aurum",
-            number: 7,
-          },
-          { recoverTransientFailure: false },
-        );
-      }
-    }),
-);
-
-it.effect(
-  "routes a foreign-environment reference only through its explicitly expected GitHub account",
-  () =>
-    Effect.gen(function* () {
-      const aurum = project({
-        id: "aurum",
-        title: "Aurum",
-        workspaceRoot: "/Aurum",
-        repository: "igorkravtsov/aurum",
-      });
-      const ui = project({
-        id: "ui",
-        title: "UI",
-        workspaceRoot: "/UI",
-        repository: "tonemeup/ui",
-      });
-      const identity = (cwd: string) => ({
-        accountId: cwd === "/UI" ? "ui-account" : "aurum-account",
-        viewer: cwd === "/UI" ? "KravIhor" : "IgorKravtsov",
-      });
-      for (const projects of [
-        [aurum, ui],
-        [ui, aurum],
-      ]) {
-        let pinned = false;
-        const service = yield* makeService({
-          projects,
-          providers: [
-            fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-              getRoutingIdentity: ({ cwd }) => {
-                assert.isFalse(pinned, "keep the checkout selected before pinning the credential");
-                return Effect.succeed(identity(cwd));
-              },
-              withVerifiedCredential: (input, use) =>
-                Effect.suspend(() => {
-                  pinned = true;
-                  return use({ ...identity(input.cwd), credentialFingerprint: input.cwd }).pipe(
-                    Effect.ensuring(
-                      Effect.sync(() => {
-                        pinned = false;
-                      }),
-                    ),
-                  );
-                }),
-              getChangeRequestSummary: ({ cwd, repository }) => {
-                assert.strictEqual(cwd, "/UI");
-                assert.strictEqual(repository, "tonemeup/other-repo");
-                return Effect.succeed(changeRequest(7, "2026-07-02T00:00:00Z"));
-              },
-            }),
-          ],
-        });
-        const ref = {
-          projectId: "foreign-project" as ProjectId,
-          host: "github.com",
-          repository: "tonemeup/other-repo",
-          number: 7,
-          expectedAccountId: "ui-account",
-        };
-        yield* service.withRoutingCredential(
-          ref,
-          service.summary(ref, { recoverTransientFailure: false }),
-        );
-        // A checkout of the target repository can still use another account. Its
-        // repository match must not override the routed request's account boundary.
-        const exactOnWrongAccount = { ...aurum, repositoryIdentity: ui.repositoryIdentity };
-        const exactService = yield* makeService({
-          projects: [exactOnWrongAccount, ui],
-          providers: [
-            fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-              getRoutingIdentity: ({ cwd }) => Effect.succeed(identity(cwd)),
-              withVerifiedCredential: (input, use) =>
-                use({ ...identity(input.cwd), credentialFingerprint: input.cwd }),
-              getChangeRequestSummary: ({ cwd }) => {
-                assert.strictEqual(cwd, "/UI");
-                return Effect.succeed(changeRequest(7, "2026-07-02T00:00:00Z"));
-              },
-            }),
-          ],
-        });
-        const exactRef = { ...ref, repository: "tonemeup/ui" };
-        yield* exactService.withRoutingCredential(
-          exactRef,
-          exactService.summary(exactRef, { recoverTransientFailure: false }),
-        );
-        const missing = { ...ref, expectedAccountId: "absent-account" };
-        const error = yield* Effect.flip(
-          service.withRoutingCredential(
-            missing,
-            service.summary(missing, { recoverTransientFailure: false }),
-          ),
-        );
-        assert.strictEqual(error._tag, "PullRequestOperationError");
-      }
-    }),
-);
-
 it.effect("routes a hosted reference to another repository through a project on that host", () =>
   Effect.gen(function* () {
     const seen: Array<{ cwd: string; repository: string; host: string }> = [];
@@ -1879,13 +1599,12 @@ it.effect("routes a hosted reference to another repository through a project on 
         { projectId: "frontend" as ProjectId, host: "github.com", repository: "acme/api", number },
         { recoverTransientFailure: false },
       );
-    // Upstream reads twice: T4 finds a same-host repository without reading the host's projects.
-    assert.strictEqual(readsPerReference, 1);
+    assert.strictEqual(readsPerReference, 2);
     yield* service.withSharedProjectReads(Effect.all([read(8), read(9), read(10)]));
-    // One read of the project for all three references.
-    assert.strictEqual(projectReads, readsPerReference + 1);
+    // One read of the project and one of the host's projects, for all three references.
+    assert.strictEqual(projectReads, readsPerReference + 2);
     yield* read(11);
-    assert.strictEqual(projectReads, readsPerReference * 2 + 1);
+    assert.strictEqual(projectReads, readsPerReference * 2 + 2);
 
     // A failed read is not replayed to later lookups in the same sweep.
     const recovered = yield* service.withSharedProjectReads(

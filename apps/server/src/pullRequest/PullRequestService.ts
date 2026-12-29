@@ -190,8 +190,6 @@ export type PullRequestError = PullRequestUnavailableError | PullRequestOperatio
 const routingCredential = Context.Reference<{
   readonly credentialFingerprint: string;
   readonly viewer: string;
-  readonly accountId: string;
-  readonly project: SupportedProject;
 } | null>("t3/PullRequestService/routingCredential", { defaultValue: () => null });
 const credentialNamespace = Symbol("pullRequestCredentialNamespace");
 const checksAskedAt = Symbol("pullRequestChecksAskedAt");
@@ -1129,15 +1127,14 @@ const make = Effect.gen(function* () {
 
   const listWorkspaceProjects = (
     filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
-    deduplicate = true,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
     Effect.flatMap(sharedProjectReads, (shared) => {
-      if (shared === null || !shared.open) return readWorkspaceProjects(filter, deduplicate);
-      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host, deduplicate]);
+      if (shared === null || !shared.open) return readWorkspaceProjects(filter);
+      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
       const existing = shared.reads.get(key);
       if (existing !== undefined) return existing;
       return Effect.cached(
-        readWorkspaceProjects(filter, deduplicate).pipe(
+        readWorkspaceProjects(filter).pipe(
           // Drop a failed read before any waiter sees it, so the next lookup reads again.
           Effect.tapCause(() => Effect.sync(() => shared.reads.delete(key))),
         ),
@@ -1232,16 +1229,12 @@ const make = Effect.gen(function* () {
     project: Omit<SupportedProject, "credentialScope">,
   ): Effect.Effect<SupportedProject> =>
     (
-      project.api.credentialScope?.({
-        cwd: project.project.workspaceRoot,
-        host: project.host,
-        repository: project.repository,
-      }) ?? Effect.succeed("")
+      project.api.credentialScope?.({ host: project.host, repository: project.repository }) ??
+      Effect.succeed("")
     ).pipe(Effect.map((credentialScope) => ({ ...project, credentialScope })));
 
   const readWorkspaceProjects = Effect.fn("PullRequestService.readWorkspaceProjects")(function* (
     filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
-    deduplicate: boolean,
   ): Effect.fn.Return<WorkspaceProjects, PullRequestError> {
     const topologyBefore = yield* projects.topologyRevision;
     syncTopologyRevision(topologyBefore);
@@ -1354,7 +1347,7 @@ const make = Effect.gen(function* () {
           projectRepos.push(repoEntry);
         }
       }
-      if (deduplicate && seen.has(key)) continue;
+      if (seen.has(key)) continue;
       seen.add(key);
       if (api === null) {
         const counted = unimplemented.get(host);
@@ -1444,12 +1437,8 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /**
-   * The project whose checkout and credentials serve a reference. A reference naming a `host`
-   * may use the selected project's credentials for any repository there; otherwise it needs a
-   * matching repository or a verified GitHub routing account. Azure always needs a match.
-   */
-  const resolveProject = (ref: PullRequestRef): Effect.Effect<SupportedProject, PullRequestError> =>
+  // Azure derives organization from the checkout; require the matching repository.
+  const requireProject = (ref: PullRequestRef): Effect.Effect<SupportedProject, PullRequestError> =>
     listWorkspaceProjects({ projectId: ref.projectId }).pipe(
       Effect.flatMap(({ supported }): Effect.Effect<SupportedProject, PullRequestError> => {
         const own = supported[0];
@@ -1472,15 +1461,6 @@ const make = Effect.gen(function* () {
             }),
           );
         }
-        if (own !== undefined && own.host === host && own.repositoryKey === null) {
-          return withCredentialScope({
-            ...own,
-            repository,
-            remote: sourceControlDefinitions.repositoryKeyFromRemote(
-              `https://${host}/${repository}`,
-            ),
-          });
-        }
         const referenceKey = `${host}/${repository}`.toLowerCase();
         const repositoryKey = sourceControlDefinitions.canonicalRepositoryKey(referenceKey);
         // A host that spells one repository several ways (Azure's SSH and legacy clone hosts)
@@ -1488,54 +1468,22 @@ const make = Effect.gen(function* () {
         // before narrowing those checkouts by host.
         return listWorkspaceProjects(
           sourceControlDefinitions.findByRepositoryKey(referenceKey) ? {} : { host },
-          false,
         ).pipe(
-          Effect.flatMap(({ supported }) =>
-            Effect.gen(function* () {
-              const onHost = supported.filter((candidate) => candidate.host === host);
-              let route =
-                supported.find(
-                  (candidate) =>
-                    candidate.repositoryKey !== null && candidate.repositoryKey === repositoryKey,
-                ) ??
-                onHost.find(
-                  (candidate) =>
-                    candidate.repositoryKey === null &&
-                    candidate.repository.toLowerCase() === repository.toLowerCase(),
-                );
-              // A routed request carries a foreign project ID. A same-host checkout can
-              // serve it only when its account matches; the credential guard verifies it
-              // again and pins the credential before the operation starts.
-              if (ref.expectedAccountId !== undefined) {
-                const candidates =
-                  route === undefined
-                    ? onHost
-                    : [route, ...onHost.filter((candidate) => candidate !== route)];
-                route = undefined;
-                for (const candidate of candidates) {
-                  if (
-                    candidate.api.kind !== "github" ||
-                    candidate.api.getRoutingIdentity === undefined
-                  )
-                    continue;
-                  const identity = yield* candidate.api
-                    .getRoutingIdentity({
-                      cwd: candidate.project.workspaceRoot,
-                      host,
-                      repository,
-                    })
-                    .pipe(Effect.option);
-                  if (
-                    identity._tag === "Some" &&
-                    identity.value.accountId === ref.expectedAccountId
-                  ) {
-                    route = candidate;
-                    break;
-                  }
-                }
-              } else if (route === undefined) {
-                // These providers target the repository explicitly and authenticate by host;
-                // a linked PR in a non-repository project still needs its snapshot refreshed.
+          Effect.flatMap(({ supported }) => {
+            const onHost = supported.filter((candidate) => candidate.host === host);
+            const route =
+              supported.find(
+                (candidate) =>
+                  candidate.repositoryKey !== null && candidate.repositoryKey === repositoryKey,
+              ) ??
+              onHost.find(
+                (candidate) =>
+                  candidate.repositoryKey === null &&
+                  candidate.repository.toLowerCase() === repository.toLowerCase(),
+              ) ??
+              onHost.find((candidate) => candidate.repositoryKey === null);
+            if (route === undefined) {
+              return Effect.gen(function* () {
                 const publicHost = sourceControlDefinitions.findByPublicHost(host);
                 const api = publicHost === undefined ? null : yield* registry.get(publicHost.kind);
                 if (publicHost !== undefined && api?.readsPublicHostWithoutCheckout) {
@@ -1550,7 +1498,7 @@ const make = Effect.gen(function* () {
                     ),
                   );
                   if (Option.isSome(selected)) {
-                    route = yield* withCredentialScope({
+                    return yield* withCredentialScope({
                       cursorKey: listCursorKey(host, repository),
                       project: selected.value,
                       api: withRateLimitBackoff(api, host, rateLimits),
@@ -1564,11 +1512,8 @@ const make = Effect.gen(function* () {
                     });
                   }
                 }
-              }
-              if (route === undefined) {
                 const owner =
-                  sourceControlDefinitions.findByPublicHost(host) ??
-                  sourceControlDefinitions.findByRepositoryKey(referenceKey);
+                  publicHost ?? sourceControlDefinitions.findByRepositoryKey(referenceKey);
                 const readable = owner === undefined ? null : yield* registry.get(owner.kind);
                 if (
                   readable !== null &&
@@ -1583,42 +1528,22 @@ const make = Effect.gen(function* () {
                   );
                 }
                 return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
-              }
-              return route.repositoryKey !== null ||
-                route.repository.toLowerCase() === repository.toLowerCase()
-                ? route
-                : yield* withCredentialScope({
-                    ...route,
-                    repository,
-                    remote: sourceControlDefinitions.repositoryKeyFromRemote(
-                      `https://${host}/${repository}`,
-                    ),
-                  });
-            }),
-          ),
+              });
+            }
+            return route.repositoryKey !== null ||
+              route.repository.toLowerCase() === repository.toLowerCase()
+              ? Effect.succeed(route)
+              : withCredentialScope({
+                  ...route,
+                  repository,
+                  remote: sourceControlDefinitions.repositoryKeyFromRemote(
+                    `https://${host}/${repository}`,
+                  ),
+                });
+          }),
         );
       }),
     );
-
-  const requireProject = Effect.fn("PullRequestService.requireProject")(function* (
-    ref: PullRequestRef,
-  ) {
-    const credential = yield* routingCredential;
-    if (
-      credential !== null &&
-      ref.expectedAccountId === credential.accountId &&
-      ref.host?.trim().toLowerCase() === credential.project.host
-    ) {
-      return {
-        ...credential.project,
-        repository: ref.repository.trim(),
-        remote: sourceControlDefinitions.repositoryKeyFromRemote(
-          `https://${credential.project.host}/${ref.repository.trim()}`,
-        ),
-      };
-    }
-    return yield* resolveProject(ref);
-  });
 
   const resolveCanonicalRef = Effect.fn("PullRequestService.canonicalRef")(function* <
     I extends PullRequestRef,
@@ -2423,10 +2348,7 @@ const make = Effect.gen(function* () {
         { cwd: project.project.workspaceRoot, host: project.host, repository: project.repository },
         (identity) =>
           identity.accountId === input.expectedAccountId
-            ? operation.pipe(
-                Effect.provideService(routingCredential, { ...identity, project }),
-                Effect.result,
-              )
+            ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
             : Effect.fail(rejected()),
       )
       .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));

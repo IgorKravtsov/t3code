@@ -740,23 +740,6 @@ export function threadRuntimeHasInterruptibleRun(
   );
 }
 
-/**
- * Whether Stop already reached the active run: the server recorded its
- * interrupt request and the run has not settled yet. Clients show Stop as
- * in progress instead of offering it again.
- */
-export function threadRuntimeStopRequested(
-  runtime: ThreadStructureRuntime | null | undefined,
-  stopRequestedRunIds: ReadonlyArray<RunId>,
-): boolean {
-  const runId = runtime?.activeRunId;
-  return (
-    threadRuntimeHasInterruptibleRun(runtime) &&
-    runId != null &&
-    stopRequestedRunIds.includes(runId)
-  );
-}
-
 type BackgroundWorkKind = OrchestrationV2PendingBackgroundTask["kind"];
 
 const BACKGROUND_WORK_KINDS: Record<

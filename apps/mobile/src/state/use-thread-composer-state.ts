@@ -567,10 +567,6 @@ export function useThreadComposerState(input: {
   const interruptibleRunId = threadRuntimeHasInterruptibleRun(selectedThreadRuntime)
     ? (selectedThreadRuntime?.activeRunId ?? null)
     : null;
-  const threadStopRequested = useThreadStructureValue(
-    interruptibleRunId === null ? null : selectedThreadDetailRef,
-    selectStopRequested,
-  );
 
   const cancelQueuedRunEdit = () => {
     if (selectedThreadKey === null || savingQueuedEditRef.current) return;
@@ -1194,7 +1190,6 @@ export function useThreadComposerState(input: {
     interactionMode,
     activeThreadBusy,
     interruptibleRunId,
-    stopRequested: threadStopRequested,
     onChangeDraftMessage,
     onPickDraftMedia,
     onPickDraftFiles,
