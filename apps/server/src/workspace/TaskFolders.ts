@@ -173,8 +173,8 @@ export class TaskFolders extends Context.Service<
       /** Where the project folder's branch starts; unused when it is not a repository. */
       readonly projectStart: { readonly refName: string; readonly baseRefName: string };
       /**
-       * The branch the thread starts from. A repository that has it starts there; one that does
-       * not starts from its own default branch.
+       * The branch the thread starts from. A repository that has it starts there, unless it is
+       * just the project's own default; the others start from their own base branch.
        */
       readonly baseBranch?: string | undefined;
       readonly startFromOrigin: boolean;
@@ -452,6 +452,13 @@ const normalizeBaseBranch = (baseBranch: string | undefined): string | undefined
   const trimmed = trimAsciiWhitespace(baseBranch);
   return trimmed === "" || trimmed === "HEAD" ? undefined : trimmed;
 };
+
+/** `origin/release` and `refs/heads/release` both name the branch `release`. */
+const baseBranchName = (baseBranch: string | undefined): string | undefined =>
+  normalizeBaseBranch(baseBranch)?.replace(
+    /^(?:refs\/heads\/|refs\/remotes\/origin\/|origin\/)/,
+    "",
+  );
 
 const isGitCommandError = Schema.is(GitCommandError);
 
@@ -864,20 +871,30 @@ const make = Effect.gen(function* () {
     return desired + resolveBranchNameSuffix(taken, base).slice(base.length);
   };
 
+  const defaultBranchName = Effect.fnUntraced(function* (cwd: string) {
+    return (
+      (yield* gitDriver.resolveDefaultBranchName(cwd, "origin")) ?? (yield* git.currentBranch(cwd))
+    );
+  });
+
   /**
-   * Where a repository's branch starts: `baseBranch` when the repository has it, else its
-   * default branch. The remote commit of either when starting from origin.
+   * Where a repository's branch starts, the first of these it has: the branch chosen for the
+   * thread, the base branch set on the repository's own project, the one set for the thread's
+   * project, its default branch. The remote commit of it when starting from origin.
    */
   const repositoryStart = Effect.fn("TaskFolders.repositoryStart")(function* (
     cwd: string,
     startFromOrigin: boolean,
-    baseBranch?: string,
+    taskFolder: Pick<TaskFolder, "projectId" | "projectRoot" | "projectIsWorktree" | "baseBranch">,
   ) {
-    const startAt = Effect.fnUntraced(function* (branchName: string | null | undefined) {
+    const startAt = Effect.fnUntraced(function* (
+      branchName: string | null | undefined,
+      remoteOnly = false,
+    ) {
       // Clients send `HEAD` when no base was chosen; as a name it would match `origin/HEAD`.
       if (!branchName || branchName === "HEAD") return null;
       const localRef = `refs/heads/${branchName}`;
-      const local = yield* git.hasCommit({ cwd, refName: localRef });
+      const local = !remoteOnly && (yield* git.hasCommit({ cwd, refName: localRef }));
       if (
         !local &&
         !(yield* git.remoteBranchExists({ cwd, remoteName: "origin", refName: branchName }))
@@ -902,11 +919,39 @@ const make = Effect.gen(function* () {
       const refName = local ? localRef : `refs/remotes/origin/${branchName}`;
       return { refName, baseRefName: refName };
     });
-    const wanted = baseBranch?.replace(/^(?:refs\/heads\/|refs\/remotes\/origin\/|origin\/)/, "");
-    const selected = yield* startAt(wanted);
-    if (selected) return selected;
-    const defaultBranch =
-      (yield* gitDriver.resolveDefaultBranchName(cwd, "origin")) ?? (yield* git.currentBranch(cwd));
+    const current = yield* settings.getSettings;
+    const wanted = baseBranchName(taskFolder.baseBranch);
+    const configured = baseBranchName(
+      resolveProjectSettings(current, taskFolder.projectId).settings.defaultWorktreeBaseBranch,
+    );
+    // Clients always send a base. The project's own default says nothing about its repositories.
+    const automatic =
+      configured ??
+      (taskFolder.projectIsWorktree ? yield* defaultBranchName(taskFolder.projectRoot) : undefined);
+    const chosen = wanted !== undefined && wanted !== automatic;
+    if (chosen) {
+      const start = yield* startAt(wanted);
+      if (start) return start;
+    }
+    const project = yield* projects.findActiveByWorkspaceRoot(cwd);
+    const own = Option.isNone(project)
+      ? undefined
+      : normalizeBaseBranch(
+          current.projectSettingsOverrides[project.value.projectId]?.defaultWorktreeBaseBranch,
+        );
+    if (own !== undefined) {
+      const start = yield* startAt(baseBranchName(own), /^(?:refs\/remotes\/)?origin\//.test(own));
+      if (start) return start;
+      yield* Effect.logWarning("A repository does not have the base branch its project sets", {
+        repository: cwd,
+        baseBranch: own,
+      });
+    }
+    if (!chosen && wanted === configured) {
+      const start = yield* startAt(wanted);
+      if (start) return start;
+    }
+    const defaultBranch = yield* defaultBranchName(cwd);
     return (yield* startAt(defaultBranch)) ?? { refName: "HEAD", baseRefName: "HEAD" };
   });
 
@@ -1000,17 +1045,23 @@ const make = Effect.gen(function* () {
     branch: string,
   ) {
     const parent = resolveWorktreesDirectory(
-      (yield* settings.getSettings.pipe(Effect.orElseSucceed(() => ({ worktreesDirectory: "" }))))
-        .worktreesDirectory,
+      yield* settings.getSettings.pipe(
+        Effect.map(
+          (current) =>
+            resolveProjectSettings(current, taskPlan.projectId).settings.worktreesDirectory,
+        ),
+        Effect.orElseSucceed(() => ""),
+      ),
       config.worktreesDir,
       path,
       yield* HostProcess.HomeDirectory,
+      taskPlan.projectRoot,
     );
     if (parent === null) {
       return yield* new TaskFolderError({
         operation: "create",
         detail:
-          "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.",
+          "The worktree location must be a folder on this machine, not a drive root. Change it in Settings → Worktrees.",
       });
     }
     const hash = yield* digest.digest(
@@ -1277,7 +1328,6 @@ const make = Effect.gen(function* () {
     repository: ProjectTrackedFolder,
     branch: string,
     startFromOrigin: boolean,
-    baseBranch: string | undefined,
     recordBranch: <A, E>(exit: Exit.Exit<A, E>) => Effect.Effect<void>,
     onClaimed: (repository: TaskFolderRepository) => Effect.Effect<void>,
   ) {
@@ -1295,7 +1345,7 @@ const make = Effect.gen(function* () {
     )
       return null;
     yield* fileSystem.makeDirectory(path.dirname(worktreePath), { recursive: true });
-    const start = yield* repositoryStart(repository.path, startFromOrigin, baseBranch);
+    const start = yield* repositoryStart(repository.path, startFromOrigin, taskFolder);
     let madeBranch = false;
     yield* git
       .createWorktree(
@@ -1575,7 +1625,6 @@ const make = Effect.gen(function* () {
                     repository,
                     branch,
                     input.startFromOrigin,
-                    baseBranch,
                     recordBranch(repository.path),
                     (worktree) => Effect.sync(() => created.push(worktree)),
                   )
@@ -1858,11 +1907,7 @@ const make = Effect.gen(function* () {
               path: worktreePath,
             });
           } else {
-            const start = yield* repositoryStart(
-              repositoryPath,
-              startFromOrigin,
-              taskFolder.baseBranch,
-            );
+            const start = yield* repositoryStart(repositoryPath, startFromOrigin, taskFolder);
             yield* git.createWorktree({
               cwd: repositoryPath,
               refName: start.refName,

@@ -48,6 +48,8 @@ export interface TaskFoldersTestState {
   onForget?: Effect.Effect<void, TaskFolderError>;
   /** Folders of other registered projects. */
   otherProjectRoots?: ReadonlyArray<string>;
+  /** Repositories that are projects themselves, by their folder. */
+  repositoryProjects?: Readonly<Record<string, ProjectId>>;
 }
 
 /** The real service, workflow, and stores over real Git, with hooks for concurrency tests. */
@@ -117,9 +119,18 @@ export const layerTaskFoldersWithGit = (
             })),
           ),
         findActiveByWorkspaceRoot: (workspaceRoot) =>
-          Effect.succeed(
-            workspaceRoot === state.workspaceRoot ? Option.some(project()) : Option.none(),
-          ),
+          Effect.sync(() => {
+            if (workspaceRoot === state.workspaceRoot) return Option.some(project());
+            const repositoryProjectId = state.repositoryProjects?.[workspaceRoot];
+            return repositoryProjectId === undefined
+              ? Option.none()
+              : Option.some({
+                  ...project(),
+                  projectId: repositoryProjectId,
+                  workspaceRoot,
+                  trackedFolders: [],
+                });
+          }),
       }),
     ),
   ).pipe(Layer.provide(ProjectStore.layer), Layer.provide(sqlite));
@@ -186,7 +197,6 @@ export const layerTaskFoldersWithGit = (
       Layer.mergeAll(
         layerProjectStore,
         layerProjectionStore,
-        ServerSettings.layerTest(),
         sqlite,
         Layer.effect(
           VcsProcess.VcsProcess,
@@ -203,6 +213,8 @@ export const layerTaskFoldersWithGit = (
         ).pipe(Layer.provide(VcsProcess.layer.pipe(Layer.provide(NodeServices.layer)))),
       ),
     ),
+    // Exposed so a test can change the settings.
+    Layer.provideMerge(ServerSettings.layerTest()),
   );
 };
 

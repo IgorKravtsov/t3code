@@ -9,9 +9,10 @@ import * as NodeFSP from "node:fs/promises";
 import type * as NodeNet from "node:net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
-import { EventId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import type { ProjectTrackedFolder } from "@t3tools/contracts/project";
+import type { ProjectSettingsOverrides } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,7 @@ import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixture
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
@@ -988,6 +990,112 @@ it.live("starts each repository from the base branch where it has one", () =>
           yield* head(web, "refs/remotes/origin/published"),
         );
       }
+    }),
+  ),
+);
+
+const setProjectSettings = (overrides: Record<ProjectId, ProjectSettingsOverrides>) =>
+  Effect.flatMap(ServerSettings.ServerSettingsService, (settings) =>
+    settings.updateSettings({ projectSettingsOverrides: overrides }),
+  );
+
+it.live("starts each repository from its own project's base branch unless one was chosen", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { path, tmp, run, repository } = yield* fixture;
+      const shop = yield* repository("shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      // The remote's staging is ahead of the local one, which nobody pulled.
+      yield* run(tmp, "clone", "-q", "--bare", api, "api-origin.git");
+      yield* run(api, "remote", "add", "origin", path.join(tmp, "api-origin.git"));
+      yield* run(api, "switch", "-q", "-c", "staging");
+      yield* run(api, "commit", "--allow-empty", "-m", "staging work");
+      yield* run(api, "push", "-q", "origin", "staging");
+      yield* run(api, "reset", "-q", "--hard", "main");
+      yield* run(api, "switch", "-q", "main");
+      yield* run(web, "commit", "--allow-empty", "-m", "web main");
+      for (const folder of [api, web]) {
+        yield* run(folder, "switch", "-q", "-c", "release", "main");
+        yield* run(folder, "commit", "--allow-empty", "-m", "release work");
+        yield* run(folder, "switch", "-q", "main");
+      }
+      const apiProject = ProjectId.make("project:api");
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api, web);
+      state.repositoryProjects = { [api]: apiProject };
+      yield* setProjectSettings({ [apiProject]: { defaultWorktreeBaseBranch: "origin/staging" } });
+      const started = Effect.fnUntraced(function* (branch: string, base: string) {
+        const { taskFolder } = yield* create(branch, undefined, base);
+        const subject = (name: string) =>
+          run(path.join(taskFolder.root, name), "log", "-1", "--format=%s");
+        return [yield* subject("api"), yield* subject("web")];
+      });
+
+      // The client sends the project's own branch when nobody picked one.
+      assert.deepEqual(yield* started("automatic", "main"), ["staging work", "web main"]);
+      assert.deepEqual(yield* started("unset", "HEAD"), ["staging work", "web main"]);
+      assert.deepEqual(yield* started("chosen", "release"), ["release work", "release work"]);
+
+      // A default set on the thread's project is for the repositories without one of their own.
+      yield* setProjectSettings({
+        [projectId]: { defaultWorktreeBaseBranch: "release" },
+        [apiProject]: { defaultWorktreeBaseBranch: "origin/staging" },
+      });
+      assert.deepEqual(yield* started("configured", "release"), ["staging work", "release work"]);
+      assert.deepEqual(yield* started("picked", "main"), ["initial", "web main"]);
+
+      // One the repository does not have falls back to its default branch.
+      yield* setProjectSettings({ [apiProject]: { defaultWorktreeBaseBranch: "origin/gone" } });
+      assert.deepEqual(yield* started("missing", "main"), ["initial", "web main"]);
+    }),
+  ),
+);
+
+it.live("starts a repository added later from its own project's base branch", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { path, run, repository } = yield* fixture;
+      const shop = yield* repository("shop");
+      const web = yield* repository("shop/web");
+      const api = yield* repository("shop/api");
+      yield* run(api, "switch", "-q", "-c", "staging");
+      yield* run(api, "commit", "--allow-empty", "-m", "staging work");
+      yield* run(api, "switch", "-q", "main");
+      const apiProject = ProjectId.make("project:api");
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(web, api);
+      state.repositoryProjects = { [api]: apiProject };
+      yield* setProjectSettings({ [apiProject]: { defaultWorktreeBaseBranch: "staging" } });
+      const { taskFolder, branch } = yield* create("feature", [{ path: web }], "main");
+      state.thread = { worktreePath: taskFolder.projectPath, branch };
+
+      yield* (yield* TaskFolders.TaskFolders).addRepository({ threadId, repositoryPath: api });
+
+      assert.equal(
+        yield* run(path.join(taskFolder.root, "api"), "log", "-1", "--format=%s"),
+        "staging work",
+      );
+    }),
+  ),
+);
+
+it.live("puts a thread folder in the project's own location, relative to the project", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { path, tmp, repository } = yield* fixture;
+      const api = yield* repository("shop/api");
+      state.workspaceRoot = path.join(tmp, "shop");
+      state.trackedFolders = tracked(api);
+      const settings = yield* ServerSettings.ServerSettingsService;
+
+      yield* settings.updateSettings({ worktreesDirectory: "../worktrees" });
+      const inherited = yield* create("inherited");
+      assert.equal(path.dirname(inherited.taskFolder.root), path.join(tmp, "worktrees", "shop"));
+
+      yield* setProjectSettings({ [projectId]: { worktreesDirectory: "../elsewhere" } });
+      const own = yield* create("own");
+      assert.equal(path.dirname(own.taskFolder.root), path.join(tmp, "elsewhere", "shop"));
     }),
   ),
 );
