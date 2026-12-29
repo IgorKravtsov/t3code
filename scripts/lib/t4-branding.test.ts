@@ -88,3 +88,12 @@ it("renders T4 icons and labels while preserving migration identities and protoc
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 }, 15_000);
+
+it("keeps the branding patch applicable to the current source", () => {
+  const { status, stderr } = NodeChildProcess.spawnSync(
+    "git",
+    ["apply", "--check", "scripts/lib/t4-branding.patch"],
+    { cwd: NodeURL.fileURLToPath(new URL("../..", import.meta.url)), encoding: "utf8" },
+  );
+  expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+});
